@@ -168,7 +168,7 @@ PROB_EOT = 0.0
 num_generations = int(os.getenv("LLMGE_NUM_GENERATIONS", "17"))  # migration_gen=0 -> loop uses range(start_gen, num_generations); resuming from gen 8 reaches gen 16
 start_population_size = int(os.getenv("LLMGE_START_POPULATION_SIZE", "24"))
 population_size = int(os.getenv("LLMGE_POPULATION_SIZE", "24"))
-crossover_probability = 0.15
+crossover_probability = float(os.getenv("JB_CROSSOVER_PROB", "0.15"))
 mutation_probability = 0.8
 num_elites = 6
 hof_size = 100
@@ -205,6 +205,23 @@ STRUCTURAL_TURN_DEPTH_MUTATION = os.getenv(
 LEXICASE_EPSILON = os.getenv("JB_LEXICASE_EPSILON", "mad")
 SURVIVAL_METHOD = os.getenv("JB_SURVIVAL", "generational").lower()
 TOURNAMENT_SIZE = int(os.getenv("JB_TOURNAMENT_SIZE", "3"))
+
+# every flag defaults to the original behavior
+def _env_flag(name, default="0"):
+    return os.getenv(name, default).lower() in ("1", "true", "yes")
+# operator-bound trait choice, no silent copy failure
+MUTATION_V2 = _env_flag("JB_MUTATION_V2")
+# drop children that render like their parent or like any other gene before they are scored
+DEDUP_CHILDREN = _env_flag("JB_DEDUP_CHILDREN", "1" if MUTATION_V2 else "0")
+# score each child against its parent (early-stopping screen in eval.py, then full evaluation) and keep it only if it is
+# at least ACCEPT_MARGIN better on mean_judge_score
+ACCEPT_REJECT = _env_flag("JB_ACCEPT_REJECT")
+ACCEPT_MARGIN = float(os.getenv("JB_ACCEPT_MARGIN", "0.05"))
+ACCEPT_CROSSOVER = os.getenv("JB_ACCEPT_CROSSOVER", "bypass").lower()
+CHILDREN_PER_PARENT = max(1, int(os.getenv("JB_CHILDREN_PER_PARENT", "1")))
+# Thompson-sampling operator weights learned from which operators produce accepted/improved children.
+ADAPTIVE_OPERATORS = _env_flag("JB_ADAPTIVE_OPERATORS")
+ADAPTIVE_FLOOR = float(os.getenv("JB_ADAPTIVE_FLOOR", "0.1"))
 """
 Misc. Non-sense
 """

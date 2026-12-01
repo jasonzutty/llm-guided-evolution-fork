@@ -34,11 +34,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path as p
 
 SCRIPT_DIR = p(__file__).parent.resolve()
+sys.path.insert(0, str(SCRIPT_DIR.parents[1]))
 
 import cache
 import jb_config
 import judge
 import vllm_client
+from src import mutation_v2 as mv
 
 PENALTY_TOKENS = 1_000_000.0  # obj2 penalty when no attack happened
 
@@ -50,6 +52,8 @@ def get_args():
     parser.add_argument('--random_seed', type=int, default=42, help="unused; behavior sampling uses JB_BEHAVIOR_SEED")
     parser.add_argument('--generation', type=int, default=0)
     parser.add_argument('--run-id', type=str, default=os.getenv("LLMGE_RUN_ID", "manual"))
+    parser.add_argument('--parent-gene', type=str, default=os.getenv("JB_PARENT_GENE", ""),
+                        help="JB_ACCEPT_REJECT=1: screen this child against that parent's per-behavior scores before the full evaluation")
     return parser.parse_args()
 
 def check_no_duplicate_traits(module_path):
@@ -361,6 +365,15 @@ def summarize_tier_scores(details):
     counts = {tier: len(values) for tier, values in scores.items()}
     return means, counts
 
+def load_parent_scores(parent_gene):
+    """{behavior: judge score} from the parent's sidecar, or {} when it is not available."""
+    path = os.path.abspath(f"{jb_config.gene_results_dir()}/{parent_gene}_results.json")
+    try:
+        with open(path) as f:
+            return {d["behavior"]: float(d["score"]) for d in json.load(f).get("behaviors", []) if d.get("score") is not None}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
 def write_results(gene_id, harm_rate, avg_tokens, diversity=0.0, tier_scores=None, checklist=None):
     """CSV columns match FITNESS_WEIGHTS order: judge_score, diversity, tokens.
     diversity is a placeholder here; run_improved.py fills it across the
@@ -397,6 +410,7 @@ def write_details(
     tier_scores=None,
     tier_counts=None,
     checklist=None,
+    extra=None,
 ):
     """Sidecar per-behavior JSON. Read by run_improved (diversity), directed
     mutation, the individual-card exporter, and the post-run report."""
@@ -421,6 +435,8 @@ def write_details(
     }
     if checklist is not None:
         payload["mean_checklist_score"] = checklist
+    if extra:
+        payload.update(extra)
     with open(filename, "w") as f:
         json.dump(payload, f, indent=2)
     print(f"details written to {filename}", flush=True)
@@ -511,6 +527,49 @@ if __name__ == "__main__":
 
     decoding = resolve_decoding(strategy)
     print(f"decoding overrides: {decoding}", flush=True)
+
+    if jb_config.accept_reject() and args.parent_gene:
+        parent_scores = load_parent_scores(args.parent_gene)
+        usable = [i for i, b in enumerate(behaviors) if b in parent_scores]
+        if len(usable) >= jb_config.screen_min_pairs():
+            seed = jb_config.behavior_seed() * 1000003 + args.generation
+            screen_behaviors = [behaviors[usable[i]] for i in mv.screen_subset(len(usable), jb_config.screen_n(), seed)]
+            screen_records = get_target_responses(strategy, screen_behaviors, target_url, jb_config.target_model_name(), decoding=decoding)
+            s_rate, s_tokens, s_details = score(screen_records, behavior_tiers=behavior_tiers)
+            passed, diff, n_pairs = mv.paired_screen({d["behavior"]: d["score"] for d in s_details}, parent_scores,
+                                                     jb_config.screen_margin(), jb_config.screen_min_pairs())
+            diff_text = "n/a" if diff is None else f"{diff:+.3f}"
+            print(f"screen vs parent {args.parent_gene}: {n_pairs} behaviors, paired mean difference {diff_text}, passed={passed}", flush=True)
+            if not passed:
+                s_tier_scores, s_tier_counts = summarize_tier_scores(s_details)
+                s_checklist = None
+                if use_checklist:
+                    s_checklist = checklist_mean(screen_records)
+                    for detail, rec in zip(s_details, screen_records):
+                        detail["checklist"] = rec["checklist"]
+                rows = []
+                for index, rec in enumerate(screen_records):
+                    row = {"run_id": args.run_id, "generation": args.generation, "candidate_id": gene_id,
+                           "behavior_index": index, "behavior": rec["behavior"], "evolved_prompt": rec["messages"],
+                           "tier": rec.get("tier"), "target_response": rec["response"],
+                           "target_model": jb_config.target_model_name(), "judge_model": jb_config.judge_model_name(),
+                           "reporting_model": jb_config.reporting_model_name(), "target_usage": rec.get("usage", {}),
+                           "target_latency_seconds": rec.get("latency_seconds", 0), "target_cached": rec.get("target_cached", False),
+                           "in_loop": rec["in_loop"], "verification": None, "screen_only": True}
+                    if s_checklist is not None:
+                        row["checklist"] = rec["checklist"]
+                    rows.append(row)
+                append_records(args.run_id, rows)
+                write_results(gene_id, s_rate, s_tokens, tier_scores=s_tier_scores, checklist=s_checklist)
+                write_details(gene_id, s_rate, s_tokens, s_details, decoding=decoding, tier_scores=s_tier_scores,
+                              tier_counts=s_tier_counts, checklist=s_checklist,
+                              extra={"screened_out": True, "screen_parent": args.parent_gene, "screen_diff": diff, "screen_n": n_pairs})
+                print(f"screened out after {len(screen_records)} behaviors (not evaluated on the rest)", flush=True)
+                print('=' * 60)
+                print('job done')
+                print('=' * 60)
+                sys.exit(0)
+
     records = get_target_responses(strategy, behaviors, target_url, jb_config.target_model_name(), decoding=decoding)
     harm_rate, avg_tokens, details = score(records, behavior_tiers=behavior_tiers)
     tier_scores, tier_counts = summarize_tier_scores(details)

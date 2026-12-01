@@ -115,3 +115,17 @@ def max_concurrency():
 
 def server_ready_timeout():
     return float(os.getenv("JB_SERVER_READY_TIMEOUT", "1200"))
+
+# evolution-cleanup: screen a child against its parent before the full evaluation (JB_ACCEPT_REJECT=1)
+def accept_reject():
+    return os.getenv("JB_ACCEPT_REJECT", "0").lower() in ("1", "true", "yes")
+
+def screen_n():
+    return int(os.getenv("JB_SCREEN_N", "12"))
+
+def screen_margin():
+    """A child whose paired mean score on the screening behaviors is below parent + this is stopped early."""
+    return float(os.getenv("JB_SCREEN_MARGIN", "0.0"))
+
+def screen_min_pairs():
+    return int(os.getenv("JB_SCREEN_MIN_PAIRS", "4"))

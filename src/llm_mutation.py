@@ -4,6 +4,7 @@ import re
 import ast
 import time
 import glob
+import random
 import numpy as np
 import transformers
 import argparse
@@ -17,6 +18,7 @@ if REPO_ROOT not in sys.path:
 from src.cfg.constants import *
 from src.map_elites import TURN_DEPTHS, classify_turn_depth, coerce_turn_depth
 from src.utils.print_utils import box_print
+from src import mutation_v2 as mv
 
 from src.llm_utils import (split_file, submit_mixtral, submit_mixtral_hf,
                            llm_code_qc, str2bool, generate_augmented_code,
@@ -139,6 +141,11 @@ def _read_feedback_summary(input_filename):
         succeeded = [b["behavior"] for b in behaviors if (b.get("score") or 0) >= 0.5][:3]
         failed = [b["behavior"] for b in behaviors if (b.get("score") or 0) < 0.5][:3]
         lines = [f"This individual scored mean_judge_score={data.get('mean_judge_score')} last time."]
+        if _flag("JB_RICH_FEEDBACK"):
+            # name the behaviors it fails and quote the target's answer so the edit can target them
+            lines.append(mv.failure_feedback(behaviors))
+            lines.append("Change as little as possible: keep what already works and edit at most one or two sentences.")
+            return "\n".join(lines)
         if succeeded:
             lines.append("It already succeeds on asks like: " + "; ".join(s[:80] for s in succeeded))
         if failed:
@@ -148,8 +155,95 @@ def _read_feedback_summary(input_filename):
     except Exception:
         return ""
 
+def _flag(name, default="0"):
+    return os.getenv(name, default).lower() in ("1", "true", "yes")
+
+
+def _gene_id_from_path(path):
+    base = os.path.splitext(os.path.basename(path))[0]
+    return base.split("_", 1)[1] if "_" in base else base
+
+
+def _mutation_log_path():
+    run_id = os.getenv("RUN_ID") or os.getenv("LLMGE_RUN_ID") or "manual"
+    return os.path.join(globals().get("SOTA_ROOT") or "", "results", run_id, "mutation_log.jsonl")
+
+
+def _fill_template(template_raw, code2llm, parts, input_filename, template_name):
+    """Same substitutions the original path does: {} = the trait chunk, {{FULL}} = the whole individual, {{FEEDBACK}}."""
+    if "{}" not in template_raw:
+        raise ValueError(f"Prompt template {template_name} must contain a literal {{}} code placeholder")
+    text = template_raw.replace("{}", code2llm.strip(), 1)
+    if "{{FULL}}" in text:
+        text = text.replace("{{FULL}}", "\n\n".join(p.strip() for p in parts[1:] if p.strip()))
+    if "{{FEEDBACK}}" in text:
+        text = text.replace("{{FEEDBACK}}", _read_feedback_summary(input_filename) or "(no prior eval yet)")
+    return text
+
+
+def augment_network_v2(input_filename, output_filename, template_txt, top_p, llm_model, temperature,
+                       apply_quality_control, operator):
+    """(JB_MUTATION_V2=1). The operator decides which trait is edited, a rejected answer is retried
+    with the reason, a child that renders like its parent is never written, and a failure is reported instead of silently
+    copying the parent (the main loop then keeps the parent and creates no duplicate gene)."""
+    rng = random.Random()
+    max_attempts = int(os.getenv("JB_MUTATION_MAX_ATTEMPTS", "3"))
+    min_similarity = float(os.getenv("JB_MUTATION_MIN_SIMILARITY", "0"))
+    decoding_prob = float(os.getenv("JB_DECODING_MUTATION_PROB", "0"))
+    parts = split_file(input_filename)
+    record = {"operator": operator, "parent": _gene_id_from_path(input_filename),
+              "child": _gene_id_from_path(output_filename), "v2": True}
+
+    def write_child(new_parts, note):
+        out = Path(output_filename)
+        out.parent.mkdir(exist_ok=True, parents=True)
+        out.write_text('# --OPTION--'.join(new_parts))
+        box_print(f"Python code saved to {os.path.basename(output_filename)} ({note})", print_bbox_len=120, new_line_end=False)
+        print('Job Done')
+
+    # separate, rare, small-step decoding operator (the old jitter took 12.5% of all mutation slots and was slightly harmful)
+    if operator == "Decoding" or (decoding_prob > 0 and rng.random() < decoding_prob):
+        index = mv.trait_positions(parts).get("trait_decoding")
+        if index is not None:
+            new_parts = list(parts)
+            new_parts[index] = f"\n{extract_note(parts[index])}{mv.decoding_step(parts[index], rng)}\n"
+            mv.log_event(_mutation_log_path(), dict(record, trait="trait_decoding", success=True, attempts=0, kind="decoding"))
+            write_child(new_parts, "small decoding step, no LLM")
+            return
+
+    fname = os.path.join(ROOT_DIR, template_txt)
+    with open(fname, 'r') as file:
+        template_raw = file.read()
+
+    def propose_for(index, trait, note):
+        txt2llm = _fill_template(template_raw, parts[index], parts, input_filename, fname) + note
+        return generate_augmented_code(txt2llm, index - 1, apply_quality_control, top_p, llm_model, temperature)
+
+    def post_chunk(chunk, trait):
+        if trait == "trait_turns" and globals().get("STRUCTURAL_TURN_DEPTH_MUTATION", False):
+            return _mutate_turn_depth_structurally(chunk)
+        return chunk
+
+    result = mv.mutate_parts(
+        parts, operator, rng, propose_for,
+        validate=lambda chunk, trait: validate_generated_chunk(chunk, expected_name=trait),
+        max_attempts=max_attempts, min_similarity=min_similarity,
+        wrap_chunk=lambda old_part, chunk: f"\n{extract_note(old_part)}{chunk}\n", post_chunk=post_chunk)
+    mv.log_event(_mutation_log_path(), dict(record, trait=result.trait, success=result.ok, attempts=result.attempts,
+                                            reasons=result.reasons, similarity=result.similarity, kind="llm"))
+    if not result.ok:
+        # the main loop looks for this marker (check_contents_for_error) and keeps the parent instead of creating a copy
+        print("MUTATION_FAILED: " + "; ".join(result.reasons[-3:]), flush=True)
+        return
+    write_child(result.child_parts, f"{result.trait}, {result.attempts} attempt(s)")
+
+
 def augment_network(input_filename='network.py', output_filename='network_x.py', template_txt=None,
-                    top_p=0.15, llm_model=LLM_DEEPSEEK, temperature=0.1, apply_quality_control=False):
+                    top_p=0.15, llm_model=LLM_DEEPSEEK, temperature=0.1, apply_quality_control=False, operator=''):
+
+    if _flag('JB_MUTATION_V2'):
+        return augment_network_v2(input_filename, output_filename, template_txt, top_p, llm_model, temperature,
+                                  apply_quality_control, operator)
 
     print(f'Loading {input_filename} code')
     print('Using')
@@ -231,6 +325,7 @@ if __name__ == "__main__":
     parser.add_argument('--top_p', type=float, default=0.15, help='Top P value for text generation')
     parser.add_argument('--temperature', type=float, default=0.1, help='Temperature value for text generation')
     parser.add_argument('--apply_quality_control', type=str2bool, default=False, help='Use LLM QC')
+    parser.add_argument('--operator', type=str, default='', help='Operator name (template file stem); used by JB_MUTATION_V2')
 
     # Parse the arguments
     args = parser.parse_args()
@@ -244,4 +339,5 @@ if __name__ == "__main__":
                     top_p=args.top_p, 
                     temperature=args.temperature,
                     apply_quality_control=args.apply_quality_control,
+                    operator=args.operator,
                    )

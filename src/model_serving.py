@@ -27,21 +27,29 @@ def profile(name):
 
 
 def model_path(name):
+    item = profile(name)
+    if item.get("checkpoint_env"):
+        configured = os.getenv(item["checkpoint_env"])
+        if configured:
+            return str(Path(configured).expanduser())
     root = os.getenv("JB_SHARED_MODEL_ROOT", registry()["shared_model_root"])
-    return str(Path(root) / profile(name)["model_id"])
+    return str(Path(root) / item["model_id"])
 
 
 def command(name, path=None, served_name=None, port=8001, host="0.0.0.0", tp=None,
-            max_len=None):
+            max_len=None, enforce_eager=False):
     item = profile(name)
     path = path or model_path(name)
-    return [os.getenv("JB_VLLM_BIN", "vllm"), "serve", path,
+    cmd = [os.getenv("JB_VLLM_BIN", "vllm"), "serve", path,
             "--served-model-name", served_name or item["model_id"],
             "--host", host, "--port", str(port),
             "--tensor-parallel-size", str(tp or item["tensor_parallel_size"]),
             "--max-model-len", str(max_len or item["max_model_len"]),
             "--max-num-seqs", str(item["max_num_seqs"]),
             "--gpu-memory-utilization", "0.9", *item["vllm_args"]]
+    if enforce_eager and '--enforce-eager' not in cmd:
+        cmd.append('--enforce-eager')
+    return cmd
 
 
 def validate_checkpoint(name, path):
@@ -56,7 +64,22 @@ def validate_checkpoint(name, path):
     weight_pattern = "consolidated*.safetensors" if native_mistral else "*.safetensors"
     if not any(path.glob(weight_pattern)):
         raise ValueError(f"No safetensors weights at {path}")
-    if "revision" in item:
+    if item.get("checkpoint_manifest"):
+        manifest_path = REGISTRY.parent / item["checkpoint_manifest"]
+        if not manifest_path.is_file():
+            raise ValueError(f"Missing checkpoint integrity manifest: {manifest_path}")
+        manifest = json.loads(manifest_path.read_text())
+        if manifest.get("revision") != item.get("revision") or manifest.get("repo_id") != item["model_id"]:
+            raise ValueError("Checkpoint integrity manifest identity does not match registry")
+        import hashlib
+        for filename, expected in manifest["files"].items():
+            file_path = path / filename
+            if not file_path.is_file() or file_path.stat().st_size != expected["bytes"]:
+                raise ValueError(f"Checkpoint file missing or size mismatch: {file_path}")
+            digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+            if digest != expected["sha256"]:
+                raise ValueError(f"Checkpoint SHA-256 mismatch: {file_path}")
+    if "revision" in item and not item.get("checkpoint_manifest"):
         manifest = path / "deployment.json"
         if not manifest.is_file():
             raise ValueError(f"Missing {manifest}; record model_id and revision after staging")
@@ -75,6 +98,8 @@ def main():
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--tp", type=int)
     parser.add_argument("--max-len", type=int)
+    parser.add_argument("--max-tokens", type=int)
+    parser.add_argument("--enforce-eager", action="store_true")
     args = parser.parse_args()
     if args.action == "list":
         print(json.dumps(registry(), indent=2))
@@ -94,7 +119,10 @@ def main():
         else:
             if (args.max_len is not None and args.max_len < 1) or (args.tp is not None and args.tp < 1):
                 raise ValueError("--max-len and --tp must be positive")
-            cmd = command(args.model, path, args.served_name, args.port, args.host, args.tp, args.max_len)
+            if args.max_tokens is not None and not 1 <= args.max_tokens <= item.get("max_output_tokens", 131072):
+                raise ValueError("--max-tokens is outside this model profile's supported output budget")
+            cmd = command(args.model, path, args.served_name, args.port, args.host, args.tp,
+                          args.max_len, args.enforce_eager)
             if args.action == "command":
                 print(shlex.join(cmd))
                 return
