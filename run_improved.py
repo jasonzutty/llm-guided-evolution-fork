@@ -1739,7 +1739,7 @@ if __name__ == "__main__":
     # Add arguments
     parser.add_argument('--checkpoints', type=str, help='Save Dir')
     parser.add_argument('--llm_model', type=str, help='Which LLM to use', default=DEFAULT_LLM_MODEL)
-    parser.add_argument('--global_path', type=str, help='Path to global variables', default=ROOT_DIR)
+    parser.add_argument('--global_path', type=str, help='Path to global variables', default=OUTPUT_DIR)
     parser.add_argument('--prompt_group', type=str, help='Prompt group or glob (relative to templates/)', default=None)
     parser.add_argument('--run-id', type=str, default=RUN_ID)
     parser.add_argument('--resume-mode', choices=('auto', 'new', 'required'),
