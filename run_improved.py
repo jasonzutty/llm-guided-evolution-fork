@@ -490,7 +490,9 @@ def submit_run(gene_id):
             python_runline += f" --generation {CURRENT_GENERATION} --run-id {RUN_ID}"
             ref = CHILD_REFS.get(gene_id)
             if globals().get("ACCEPT_REJECT") and ref and (ref["kind"] == "mutation" or globals().get("ACCEPT_CROSSOVER") == "same"):
-                python_runline += f" --parent-gene {ref['parent']}"   # eval.py screens the child against this parent
+                baseline = _scored_ancestor(ref)
+                if baseline:
+                    python_runline += f" --parent-gene {baseline}"   # eval.py screens the child against this scored parent
         config = load_yaml()
         bash_script_content = fill_template_slots(config['python_bash_script'], python_runline)
         return bash_script_content
@@ -1094,8 +1096,10 @@ def apply_mutation(offspring, llm_model):
     expanded = []
     for individual in offspring:
         if random.random() < mutation_probability:
+            parent_id = individual[0] # a successful mutation rewrites individual[0] in place
             for j in range(k):
                 parent_copy = individual if j == 0 else toolbox.clone(individual)
+                parent_copy[0] = parent_id # every child mutates the original parent
                 mutant = toolbox.mutate(individual=parent_copy, llm_model=llm_model)
                 del mutant.fitness.values
                 expanded.append(mutant)
@@ -1173,6 +1177,10 @@ def customCrossover(ind1, ind2, llm_model):
         offspring2 = creator.Individual([new_gene_id2])
         return offspring1, offspring2
 
+    if not failed_process1:
+        CHILD_REFS[new_gene_id1] = {"parent": ind1[0], "parent2": ind2[0], "kind": "crossover"}
+    if not failed_process2:
+        CHILD_REFS[new_gene_id2] = {"parent": ind2[0], "parent2": ind1[0], "kind": "crossover"}
     offspring1 = update_individual(ind1, new_gene_id1, old_gene_id=ind1[0], 
                                    process_success=(not failed_process1), process_type='Mating')
     
@@ -1241,6 +1249,8 @@ def customMutation(individual, llm_model, indpb, temp_min=0.02, temp_max=0.35):
 
     failed_process = not (successful_sub_flag and job_done)
 
+    if not failed_process:
+        CHILD_REFS[new_gene_id] = {"parent": old_gene_id, "parent2": None, "kind": "mutation"}
     individual = update_individual(individual, new_gene_id, old_gene_id,
                                    process_success=(not failed_process), process_type='Mutation')
     return individual
@@ -1283,6 +1293,24 @@ def _gene_fitness(gene_id):
         fit = table.get(gene_id, {}).get("fitness")
         if isinstance(fit, (list, tuple)):
             return tuple(fit)
+    return None
+
+
+def _scored_ancestor(ref):
+    """The gene a child is compared with. Normally its parent. When the parent is a crossover child made this generation it
+    was never scored (the mutation replaced it), so fall back to the better scored parent of that crossover; None if there is none."""
+    parent, seen = ref["parent"], set()
+    while parent and parent not in seen:
+        seen.add(parent)
+        if _gene_fitness(parent) is not None:
+            return parent
+        parent_ref = CHILD_REFS.get(parent)
+        if not parent_ref:
+            return None
+        options = [g for g in (parent_ref["parent"], parent_ref.get("parent2")) if g and _gene_fitness(g) is not None]
+        if options:
+            return max(options, key=lambda g: _gene_fitness(g)[0])
+        parent = parent_ref["parent"]
     return None
 
 
@@ -1347,9 +1375,10 @@ def record_child_outcomes(offspring):
         ref = CHILD_REFS.get(ind[0])
         if not ref:
             continue
-        fit, parent_fit = _gene_fitness(ind[0]), _gene_fitness(ref["parent"])
+        baseline = _scored_ancestor(ref) or ref["parent"]
+        fit, parent_fit = _gene_fitness(ind[0]), _gene_fitness(baseline)
         records.append(dict(
-            child=ind[0], parent=ref["parent"], index=index, kind=ref["kind"], operator=_child_operator(ind[0], ref),
+            child=ind[0], parent=baseline, index=index, kind=ref["kind"], operator=_child_operator(ind[0], ref),
             child_score=fit[0] if fit and math.isfinite(fit[0]) else None,
             parent_score=parent_fit[0] if parent_fit and math.isfinite(parent_fit[0]) else None,
             screened_out=bool(GLOBAL_DATA.get(ind[0], {}).get("screened_out")),
