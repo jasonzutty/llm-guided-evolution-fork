@@ -6,36 +6,44 @@ on:
       - new_main
   pull_request:
 
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pages: write
-      id-token: write
+permissions:
+  contents: read
 
+jobs:
+  build:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Build docs
         run: scripts/workflows/sphinx_deploy.sh
-        shell: bash
 
-      - name: Downloadable Artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: downloadable-site-build
-          path: docs/build/html/ # The directory where the built files live
+          path: docs/build/html/
+          if-no-files-found: error
 
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.repository == 'jasonzutty/llm-guided-evolution-fork'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: downloadable-site-build
+          path: docs/build/html/
 
-      - name: Deploy
-        if: github.event_name == 'push' && github.repository == 'jasonzutty/llm-guided-evolution-fork'
-        uses: peaceiris/actions-gh-pages@v4
+      - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: docs/build/html

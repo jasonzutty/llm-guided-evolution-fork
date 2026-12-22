@@ -1,27 +1,15 @@
 import argparse
-import sys
-sys.path.append("src")
-import re
 import os
-import glob
+import re
 import time
+
 import numpy as np
-import transformers
-from torch import bfloat16, float16
-from utils.privit import *
-from cfg.constants import *
-from utils.print_utils import *
-
-
-
-from typing import Optional
 import requests
-import huggingface_hub
-from huggingface_hub import InferenceClient
-import textwrap
-from transformers import AutoTokenizer
-from google import genai
-from google.genai import types
+
+from src.cfg.constants import *
+from src.utils.print_utils import box_print
+from src.utils.privit import DONT_SCRAPE_ME
+
 
 def retrieve_base_code(idx):
     """Retrieves base code for quality control."""
@@ -130,7 +118,7 @@ def extract_note(txt):
     """Extracts note from the part if present."""
     if "# -- NOTE --" in txt:
         note_txt = txt.split('# -- NOTE --')
-        return '# -- NOTE --\n' + note_txt[1].strip() + '# -- NOTE --\n'
+        return '# -- NOTE --\n' + note_txt[1].strip() + '\n# -- NOTE --\n'
     return ''
 
 def split_file(filename):
@@ -211,6 +199,10 @@ def submit_mixtral_hf(txt2mixtral, max_new_tokens=1024, top_p=0.15, temperature=
     str
         Model's output from inference
     """   
+    import huggingface_hub
+    from huggingface_hub import InferenceClient
+    from transformers import AutoTokenizer
+
     max_new_tokens = np.random.randint(900, 1300)
     os.environ['HF_API_KEY'] = DONT_SCRAPE_ME
     huggingface_hub.login(new_session=False)
@@ -236,6 +228,10 @@ def submit_mixtral_hf(txt2mixtral, max_new_tokens=1024, top_p=0.15, temperature=
     
 def submit_gemma2_hf(txt2mixtral, max_new_tokens=1024, top_p=0.15, temperature=0.1, 
                       model_id="google/gemma-2-27b-it", return_gen=False):
+    import huggingface_hub
+    from huggingface_hub import InferenceClient
+    from transformers import AutoTokenizer
+
     max_new_tokens = np.random.randint(900, 1300)
     os.environ['HF_API_KEY'] = DONT_SCRAPE_ME
     huggingface_hub.login(new_session=False)
@@ -295,6 +291,10 @@ def submit_llama3_hf(txt2llama, max_new_tokens=1024, top_p=0.15, temperature=0.1
     str
         Model's output from inference
     """    
+    import huggingface_hub
+    from huggingface_hub import InferenceClient
+    from transformers import AutoTokenizer
+
     max_new_tokens = np.random.randint(900, 1300)
     os.environ['HF_API_KEY'] = DONT_SCRAPE_ME
     huggingface_hub.login(new_session=False)
@@ -321,6 +321,9 @@ def submit_llama3_hf(txt2llama, max_new_tokens=1024, top_p=0.15, temperature=0.1
     
 def submit_mixtral(txt2mixtral, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="mistralai/Mixtral-8x7B-Instruct-v0.1", return_gen=False):
+    import transformers
+    from torch import bfloat16
+
     max_new_tokens = np.random.randint(800, 1000)
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -358,6 +361,9 @@ def submit_mixtral(txt2mixtral, max_new_tokens=764, top_p=0.15, temperature=0.1,
     
 def submit_qwen(txt2qwen, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="Qwen/Qwen3-Coder-30B-A3B-Instruct", return_gen=False):
+    import transformers
+    from torch import bfloat16
+
     max_new_tokens = np.random.randint(800, 1000)
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -396,6 +402,8 @@ def submit_qwen(txt2qwen, max_new_tokens=764, top_p=0.15, temperature=0.1,
     
 def submit_deepseek(txt2qwen, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="deepseek-ai/deepseek-coder-33b-instruct", return_gen=False):
+    import transformers
+
     max_new_tokens = 3000
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -436,6 +444,8 @@ def submit_deepseek(txt2qwen, max_new_tokens=764, top_p=0.15, temperature=0.1,
 def submit_gemma2(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="google/gemma-2-27b-it", return_gen=False):
 #                   model_id="/home/hice1/jli3325/scratch/.cache/huggingface/hub/models--google--gemma-2-2b-it", return_gen=False):
+    import transformers
+
     max_new_tokens = 3000
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -475,6 +485,8 @@ def submit_gemma2(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1,
 
 def submit_gemma3(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="google/gemma-3-12b-it", return_gen=False):
+    import transformers
+
     max_new_tokens = np.random.randint(800, 1000)
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -603,6 +615,8 @@ def submit_gemini_api(txt2gemini, **kwargs):
     str
         Model's output from inference
     """   
+    from google import genai
+
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
     
     client = genai.Client(api_key=GEMINI_API_KEY)

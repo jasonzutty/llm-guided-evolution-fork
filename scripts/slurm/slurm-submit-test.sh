@@ -26,10 +26,10 @@ export LD_LIBRARY_PATH="$HOME/.conda/envs/llm_guided_env/lib/python3.12/site-pac
 command -v uv >/dev/null 2>&1 || { echo "uv is not installed or not on PATH"; exit 1; }
 
 # Sync dependencies from pyproject.toml / uv.lock
-uv sync
+uv sync --locked
 
 # Stream test output and write the JUnit report for the upload workflow.
-uv run pytest tests/ -v --capture=tee-sys --junitxml=tests/results/report.xml
+LLMGE_AUTO_START_SERVER=0 uv run --locked python -m pytest tests/ --run-live --run-evaluation -v --capture=tee-sys --junitxml=tests/results/report.xml
 
 echo "==== SLURM JOB END ===="
 date

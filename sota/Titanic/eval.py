@@ -1,17 +1,12 @@
 import argparse
 import importlib
 import os
-
-from pathlib import Path as p
 from os.path import join as pj
+from pathlib import Path as p
+import random
 import sys
 
-
-import pandas as pd
-import sklearn.metrics
-from sklearn.model_selection import train_test_split
 import numpy as np
-import random
 
 
 def create_save_dir(save_root):
@@ -37,84 +32,69 @@ def create_save_dir(save_root):
     return save_dir
 
 
-def get_args():
+def get_args(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', type=str, default="model", help="model file")
-    parser.add_argument('--save_dir', type=str, default="trained", help="path where the trained model will be saved")
+    parser.add_argument('--model', type=str, default="model", help="model for the seed or model_<id> for a variant")
+    parser.add_argument('--save_dir', type=str, default="trained", help="parent for per-ID working directories (no model is saved)")
     parser.add_argument('--random_seed', type=int, default=42, help="random seed to use for deterministic evaluation")
-    parser.add_argument('--variant_dir', type=str, default='models', help="directory where models will be written by LLM-GE")
-    return parser.parse_args()
+    parser.add_argument('--variant_dir', type=str, default='models', help="directory containing the variant module")
+    parser.add_argument('--results_dir', type=p, default=p("results"), help="directory for score CSVs")
+    return parser.parse_args(argv)
 
 
-
-if __name__ == '__main__':
-    script_directory = p(__file__).parent.resolve()
-    os.chdir(script_directory)
-
-    args = get_args()
-
-    # Set the random seeds for deterministic results
-    random.seed(args.random_seed)
-    np.random.seed(args.random_seed)
-
-    # Import either the local seed or a module from the supplied variant directory.
-    sys.path.append(args.variant_dir)
-    model_module = importlib.import_module(args.model)
+def candidate_id(module_name):
+    """Reserve the seed score for the bare model module."""
+    if module_name == "model":
+        return "seed"
+    prefix, _, gene_id = module_name.partition("_")
+    if prefix != "model" or not gene_id or not module_name.isidentifier() or gene_id.casefold() == "seed":
+        raise ValueError(f"Expected model or model_<id> with a non-seed ID, got {module_name!r}")
+    return gene_id
 
 
+def evaluate(module_name, variant_dir, random_seed):
+    """Load one model and return validation errors in objective order."""
+    import pandas as pd
+    import sklearn.metrics
+    from sklearn.model_selection import train_test_split
 
-    # The bare seed module has no model_ suffix and uses the seed result file.
+    random.seed(random_seed)
+    np.random.seed(random_seed)
+    directory = p(__file__).resolve().parent if module_name == "model" else p(variant_dir).resolve()
+    module_file = directory / f"{module_name}.py"
+    if not module_file.is_file():
+        raise FileNotFoundError(module_file)
+    sys.path.insert(0, str(directory))
     try:
-        gene_id = args.model.split('model_')[1]
-    except:
-        gene_id = 'seed'
-    save_dir = f'{args.save_dir}/{gene_id}' 
-    create_save_dir(save_dir)
+        model_module = importlib.import_module(module_name)
+        if p(model_module.__file__).resolve() != module_file.resolve():
+            raise ImportError(f"Expected the model from {module_file}")
+        train_df = pd.read_csv("data/processed_train.csv")
+        X_train, X_val, y_train, y_val = train_test_split(
+            train_df.drop("Survived", axis=1), train_df["Survived"], test_size=0.2, random_state=0
+        )
+        model = model_module.Model()
+        model.fit(X_train, y_train)
+        predictions = model.predict(X_val)
+        matrix = sklearn.metrics.confusion_matrix(y_val, predictions)
+        return matrix[0, 1], matrix[1, 0]
+    finally:
+        sys.path.remove(str(directory))
 
 
-    train_df = pd.read_csv('data/processed_train.csv')
-    X = train_df.drop("Survived", axis=1)
-    y = train_df["Survived"]
+def main(argv=None):
+    args = get_args(argv)
+    gene_id = candidate_id(args.model)
+    create_save_dir(p(args.save_dir) / gene_id)
+    fp_count, fn_count = evaluate(args.model, args.variant_dir, args.random_seed)
+    print(fp_count, fn_count)
+    args.results_dir.mkdir(parents=True, exist_ok=True)
+    filename = args.results_dir / f"{gene_id}_results.csv"
+    filename.write_text(f"fp_count,fn_count\n{fp_count},{fn_count}")
+    print(f"results have been written to {filename.resolve()}")
+    print("job done")
 
-    X_train, X_val, y_train, y_val = train_test_split(
-    X, y, test_size=0.2, random_state=0)
 
-    model = model_module.Model()
-    model.fit(X_train, y_train)
-    predictions = model.predict(X_val)
-
-
-    matrix = sklearn.metrics.confusion_matrix(y_val, predictions)
-    # Rows are true labels and columns are predictions, ordered 0 then 1.
-    print(matrix[0,1], matrix[1,0])
-    fp_count = matrix[0,1]
-    fn_count = matrix[1,0]
-    # Keep the numeric row in the same order as the two fitness objectives.
-    results_text = f"fp_count,fn_count\n{fp_count},{fn_count}"
-
-    filename = os.path.abspath(f'results/{gene_id}_results.csv')
-    
-    dir_path = os.path.dirname(filename)
-
-    # Create the directory, ignore error if it already exists
-    os.makedirs(dir_path, exist_ok=True)
-
-    """
-    os.path.dirname(filename) extracts the directory path from the filename.
-    os.makedirs(dir_path, exist_ok=True) creates the directory if it does not already exist. 
-    The exist_ok=True parameter ensures that no error is raised if the directory already exists.
-    """
-
-    # Open the file in write mode and write the text
-    with open(filename, 'w') as file:
-        file.write(results_text)
-    """
-    This block opens the specified file in write mode ('w').
-    If the file does not exist, it will be created.
-    The results_text string is written to the file.
-    """
-
-    print(f"results have been written to {filename}")
-
-    print('='*120);print('job done');print('='*120)
-
+if __name__ == "__main__":
+    os.chdir(p(__file__).resolve().parent)
+    main()

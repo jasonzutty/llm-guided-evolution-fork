@@ -5,9 +5,7 @@ import tomllib
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-# Some modules still use imports relative to src, cfg and utils.
-for directory in (root / "src/utils", root / "src/cfg", root / "src", root):
-    sys.path.insert(0, str(directory))
+sys.path.insert(0, str(root))
 
 project = "LLM-GE"
 copyright = "2025, Clint Morris, Jason Zutty, et al."

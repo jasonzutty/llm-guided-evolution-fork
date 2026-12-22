@@ -7,9 +7,9 @@ from this checkout to render the API reference.
 
 .. code-block:: bash
 
-   uv sync --locked
-   uv run --locked python scripts/workflows/check_docs.py
-   uv run --locked python -m sphinx -E -W --keep-going -b html docs/source docs/build/html
+   uv sync --locked --only-group docs --inexact --python 3.12
+   uv run --locked --only-group docs python scripts/workflows/check_docs.py
+   uv run --locked --only-group docs python -m sphinx -E -W --keep-going -b html docs/source docs/build/html
 
 Open ``docs/build/html/index.html``. Check the changed pages and navigation.
 If an import fails, check the environment and the active configuration

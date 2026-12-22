@@ -66,10 +66,11 @@ Run and diagnose the tests
 --------------------------
 
 The runner submits ``scripts/slurm/slurm-submit-test.sh``. The job requests
-one H100 or H200, runs ``uv sync`` and executes pytest on ``tests/``.
-The test startup hook can try to launch a server if its own probe fails.
-Check the host and port from the compute environment if the runner's
-probe succeeded but pytest tries to start another server.
+one H100 or H200 and installs the full locked environment. It enables
+``--run-live --run-evaluation`` for pytest. It leaves the separate
+CIFAR training and nested scheduler checks disabled. Automatic server
+startup is disabled inside the test job. If its probe fails, compare
+the compute node's hostname file and port with the runner's log.
 
 For an existing job, run these read-only checks on the runner host.
 Replace the example number with the server or test job ID from the log.
@@ -87,9 +88,9 @@ A job leaving the queue can have failed. The workflow checks for
   with the PACE-ICE profile. Check model access and the allocated GPUs.
 * **Test failure.** Inspect ``slurm-<job>.out`` and ``slurm-<job>.err``
   in the submission directory. Look for individual cases and captured
-  output in ``tests/results/report.xml``. Compare benchmark results
-  against fresh files in ``sota/Titanic/results/``. Some tests still
-  look in ``test_results/``.
+  output in ``tests/results/report.xml``. The benchmark prints the
+  baseline and new counts and discards each temporary result directory
+  after reading the score. Missing or malformed scores fail the test.
 * **Missing artifact.** The summary step runs ``src/doc_checker.py``
   after a successful test job. The workflow attempts both uploads even
   on failure, so check which files were actually produced. Follow

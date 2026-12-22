@@ -8,12 +8,11 @@ checkout does not need a registered runner.
 Which runner handles a job?
 ---------------------------
 
-* The GitHub-hosted documentation job uses Ubuntu and Python 3.12.
-  The separate ``python-app.yml`` job runs on pull requests and pushes
-  to ``main``. It provisions Python 3.13, then calls
-  ``scripts/workflows/python_app_no_lint.sh``. The project requires
-  Python 3.12. This script prepares CIFAR-10 and invokes pytest with
-  automatic server startup enabled. It does not prepare Titanic data.
+* The Python and documentation checks run on GitHub-hosted Ubuntu
+  runners with Python 3.12. Pull requests build the docs and run
+  ``scripts/workflows/python_app.sh`` with read-only repository access.
+  The Python workflow also runs on pushes to ``main`` and ``new_main``.
+  Only the dependency sync needs package access for the offline checks.
 * Both ``llmge_slurm.yml`` and ``upload_test_report.yml`` request
   ``self-hosted``. The first needs scheduler access. The second needs
   access to workflow artifacts and permission to write report history.

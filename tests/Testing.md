@@ -1,22 +1,48 @@
 # Testing LLM-GE
 
-Run commands from the repository root after `uv sync --locked --python 3.12`. **Plain pytest can start a model server or submit a Slurm job** through [conftest.py](conftest.py). `LLMGE_AUTO_START_SERVER=0` disables that startup hook. It leaves the tests themselves enabled.
+## Offline checks for pull requests
 
-## Offline syntax check
+From the repository root with Python 3.12 and uv, run the same lint and test entry point as CI.
 
 ```bash
-LLMGE_AUTO_START_SERVER=0 uv run --locked python -m pytest -q tests/test_individuals.py::test_individual_is_valid_python
+scripts/workflows/python_app.sh
 ```
 
-This parses the nine expected-valid fixtures without executing them. It needs no data or inference. For a direct check of training and scoring, run the [Titanic seed](../sota/Titanic/readme.md).
+The initial sync can fetch locked packages. The `test` group includes pytest, flake8, NumPy, PyYAML and Requests with their dependencies. It skips the model, GPU, training and dataset packages. The script runs lint and tests with uv offline after installation. For just the tests, run `uv run --locked --only-group test python -m pytest -q`. Plain `pytest` in that environment runs the same default selection.
 
-## Evaluation and integration
+The default suite checks migration examples, the frozen fixture inventory, operator behavior, result handling and PR workflow settings. It replaces model responses while exercising prompt construction, response extraction and variant assembly. It needs no API key, GPU, Titanic data, model download, server or scheduler. Deselected cases are listed below.
 
-- [test_individuals.py](test_individuals.py) also exercises frozen models, expected failures, mutation, crossover and creation. Prepare Titanic data first. Generated candidates execute as Python and some tests require live inference.
-- [test_llm_inference.py](test_llm_inference.py) is a standalone example that loads a model directly when run as a script. It defines no pytest cases and can download large weights.
-- [test_benchmarks.py](test_benchmarks.py) compares mutation and crossover results to saved baselines. Use `-s` to read the comparisons. A passing test alone does not establish that quality improved.
-- For the cluster workflow, read the [Slurm test guide](../docs/source/cicd_slurm_testing_architecture.rst). Review resource requests before submitting anything.
+[conftest.py](conftest.py) blocks Python socket connections and DNS lookups unless live tests are enabled. It puts a failing `sbatch` command first on the test process's path unless Slurm is enabled. These checks catch accidental calls. Use an isolated environment for untrusted code.
 
-**Known results-path mismatch.** The Titanic evaluator writes `sota/Titanic/results/`. Several fixture and benchmark checks look under `sota/Titanic/test_results/`. A missing result there can reflect a path mismatch even when the evaluator printed `job done`. Check the actual file and its timestamp before interpreting a result.
+### Generated fixtures
+
+Treat [fixtures](fixtures/) as data. Six files intentionally fail to parse, comprising one parent with an unclosed bracket, three mutations and two crossovers. [The inventory check](test_fixture_inventory.py) compares syntax failures with the recorded parent ID and the two baseline tables. A missing method or a runtime type error can occur in otherwise valid Python. The fast lint step excludes the fixture tree.
+
+## Opt-in checks
+
+Install the full experiment environment from the repository root with `uv sync --locked --python 3.12`. This can download large packages. Review the selected tests, compute allocation and generated code before running them. Flags combine. A test with two markers requires both flags.
+
+| Flag | What it enables | Prerequisites and effects |
+| --- | --- | --- |
+| `--run-evaluation` | Titanic fixture evaluation and known failures | Prepare [Titanic](../sota/Titanic/readme.md) first. The synthetic result check alone uses temporary data. |
+| `--run-live` | Real mutation, crossover and creation | A running inference server, matching hostname file and port, and access to the configured model. |
+| `--run-training` | ExquisiteNetV2 GPU and training checks | Provide CUDA and the prepared [CIFAR-10 data](../sota/ExquisiteNetV2/README.md). |
+| `--run-slurm` | Scheduler access for the live evolution-loop check and optional server startup | Review [the launchers](../scripts/slurm/SETUP.md) and allocation. The evolution-loop check also needs `--run-live`. |
+
+For the synthetic evaluator check, run `uv run --locked python -m pytest -q --run-evaluation tests/test_titanic_results.py`. It generates two tiny classifiers with fixed replies, runs the real evaluator on synthetic rows and checks both scores. It requires pandas and scikit-learn but no live inference.
+
+### Live server and benchmarks
+
+The live tests first probe the existing server using `run_job_outputs/hostname.log` and `LLMGE_PORT` (default 8137). If unavailable, they fail unless `LLMGE_AUTO_START_SERVER=1` is set. Automatic startup defaults to a local server. To submit a server job instead, also set `LLMGE_TEST_SERVER_MODE=slurm` and supply `--run-slurm`. The environment variable alone never starts a server. The [cluster workflow](../docs/source/cicd_slurm_testing_architecture.rst) prepares its own server.
+
+With a prepared service and authorized data, run the following from the root. It sends real requests and executes generated Python.
+
+```bash
+uv run --locked python -m pytest --run-live --run-evaluation -s tests/test_benchmarks.py
+```
+
+[Benchmarks](test_benchmarks.py) compare each mutation or pair against saved counts. New modules use `model_mutated_<id>` or `model_crossed_<x>_<y>`. Each evaluation gets a fresh temporary output directory. A failed process, invalid model, missing score or malformed result fails the benchmark. A higher error count still produces a measurement. Inspect both objectives before interpreting the total.
+
+[test_llm_inference.py](test_llm_inference.py) is a standalone model-loading example. Running it directly can download weights. Pytest collects no cases from it.
 
 For README, guide or docstring changes, run the [documentation checks](../docs/README.md).

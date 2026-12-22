@@ -784,8 +784,6 @@ dependencies = [
     { name = "accelerate" },
     { name = "deap" },
     { name = "fastapi" },
-    { name = "flake8" },
-    { name = "furo" },
     { name = "google-genai" },
     { name = "hydra-core" },
     { name = "imblearn" },
@@ -796,10 +794,9 @@ dependencies = [
     { name = "omegaconf" },
     { name = "pandas" },
     { name = "pydantic" },
-    { name = "pytest" },
     { name = "pyyaml" },
+    { name = "requests" },
     { name = "scikit-learn" },
-    { name = "sphinx" },
     { name = "streamlit" },
     { name = "tensorflow" },
     { name = "torch" },
@@ -809,28 +806,56 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "deap" },
+    { name = "flake8" },
+    { name = "furo" },
+    { name = "numpy" },
+    { name = "pytest" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "sphinx" },
+]
+docs = [
+    { name = "deap" },
+    { name = "furo" },
+    { name = "numpy" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "sphinx" },
+]
+operators = [
+    { name = "numpy" },
+    { name = "pyyaml" },
+    { name = "requests" },
+]
+test = [
+    { name = "flake8" },
+    { name = "numpy" },
+    { name = "pytest" },
+    { name = "pyyaml" },
+    { name = "requests" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "accelerate" },
     { name = "deap", specifier = "==1.4.3" },
     { name = "fastapi" },
-    { name = "flake8", specifier = ">=7.2.0" },
-    { name = "furo", specifier = ">=2024.8.6" },
     { name = "google-genai", specifier = ">=1.12.1" },
     { name = "hydra-core", specifier = "==1.3.2" },
     { name = "imblearn" },
     { name = "jsonschema" },
     { name = "kaggle", specifier = ">=1.7.4.5" },
     { name = "matplotlib" },
-    { name = "numpy" },
     { name = "numpy", specifier = ">=2.0.2" },
     { name = "omegaconf" },
     { name = "pandas", specifier = ">=2.3.2,<3.0.0" },
     { name = "pydantic" },
-    { name = "pytest", specifier = ">=8.3.5" },
     { name = "pyyaml" },
+    { name = "requests" },
     { name = "scikit-learn", specifier = ">=1.7.2" },
-    { name = "sphinx", specifier = ">=8.2.3" },
     { name = "streamlit", specifier = ">=1.58.0" },
     { name = "tensorflow", specifier = ">=2.20.0" },
     { name = "torch", specifier = "==2.6.0" },
@@ -838,6 +863,38 @@ requires-dist = [
     { name = "tqdm" },
     { name = "transformers" },
     { name = "uvicorn" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "deap", specifier = "==1.4.3" },
+    { name = "flake8", specifier = ">=7.2.0" },
+    { name = "furo", specifier = ">=2024.8.6" },
+    { name = "numpy", specifier = ">=2.0.2" },
+    { name = "pytest", specifier = ">=8.3.5" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "sphinx", specifier = ">=8.2.3" },
+]
+docs = [
+    { name = "deap", specifier = "==1.4.3" },
+    { name = "furo", specifier = ">=2024.8.6" },
+    { name = "numpy", specifier = ">=2.0.2" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "sphinx", specifier = ">=8.2.3" },
+]
+operators = [
+    { name = "numpy", specifier = ">=2.0.2" },
+    { name = "pyyaml" },
+    { name = "requests" },
+]
+test = [
+    { name = "flake8", specifier = ">=7.2.0" },
+    { name = "numpy", specifier = ">=2.0.2" },
+    { name = "pytest", specifier = ">=8.3.5" },
+    { name = "pyyaml" },
+    { name = "requests" },
 ]
 
 [[package]]

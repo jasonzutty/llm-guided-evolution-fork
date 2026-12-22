@@ -1,8 +1,16 @@
 import os
-import numpy as np
-import torch
 import platform
+
+import numpy as np
 import yaml
+
+# The offline operator and documentation environments do not install PyTorch.
+try:
+    import torch
+except ModuleNotFoundError as exc:
+    if exc.name != "torch":
+        raise
+    torch = None
 
 root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sota_root = os.path.join(root_dir, "sota", "Titanic")
@@ -102,11 +110,11 @@ else:
     DELAYED_CHECK = os.getenv("DELAYED_CHECK", "true").lower() in ("true", "1", "yes")
 MACOS = platform.system() == "Darwin"
 RUNLINE_AMP = ''
-if torch.mps.is_available():
+if torch is not None and torch.mps.is_available():
     DEVICE = 'mps'
     MACOS = True
     RUNLINE_AMP = "-amp"
-elif torch.cuda.is_available():
+elif torch is not None and torch.cuda.is_available():
     DEVICE = 'cuda'
 else:
     DEVICE = 'cpu'

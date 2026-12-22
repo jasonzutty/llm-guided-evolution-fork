@@ -1,23 +1,18 @@
-import atexit
 import os
-import shutil
 import socket
 import subprocess
-import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-# Import PORT from constants
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from cfg import constants
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 HOSTNAME_FILE = ROOT / "run_job_outputs" / "hostname.log"
-PORT = constants.PORT
+PORT = int(os.getenv("LLMGE_PORT", "8137"))
 READY_TIMEOUT = int(os.getenv("LLM_SERVER_READY_TIMEOUT", "3600"))
 READY_CHECK_INTERVAL = int(os.getenv("LLM_SERVER_READY_CHECK_INTERVAL", "10"))
 
@@ -122,6 +117,7 @@ def _start_local_server():
         [
             "uv",
             "run",
+            "--locked",
             "uvicorn",
             "src.server:app",
             "--host",
@@ -134,7 +130,6 @@ def _start_local_server():
         cwd=ROOT,
         env=env,
     )
-    atexit.register(_stop_local_server)
 
 
 def _stop_local_server():
@@ -148,22 +143,83 @@ def _stop_local_server():
         _local_server_process.wait()
 
 
-def pytest_sessionstart(session):
-    if os.getenv("LLMGE_AUTO_START_SERVER", "1") == "0":
-        return
-    print("why")
+# Keep expensive checks selectable independently. Markers combine, so a live
+# benchmark needs both generation and evaluation permission.
+MODES = ("live", "evaluation", "training", "slurm")
+
+
+def pytest_addoption(parser):
+    for mode in MODES:
+        parser.addoption(f"--run-{mode}", action="store_true",
+                         help=f"Enable tests marked {mode}")
+
+
+def pytest_configure(config):
+    """Install guards before collection, including imports and session hooks."""
+    patch = pytest.MonkeyPatch()
+    config.add_cleanup(patch.undo)
+    if not config.getoption("--run-live"):
+        def deny_network(*args, **kwargs):
+            pytest.fail("Network access in an offline test")
+
+        patch.setattr(socket, "getaddrinfo", deny_network)
+        patch.setattr(socket.socket, "connect", deny_network)
+        patch.setattr(socket.socket, "connect_ex", deny_network)
+        patch.setenv("HF_HUB_OFFLINE", "1")
+        patch.setenv("UV_OFFLINE", "1")
+
+    if not config.getoption("--run-slurm"):
+        # Catch shell scripts and child processes too, even if they ignore exit codes.
+        directory = tempfile.TemporaryDirectory(prefix="llmge-pytest-")
+        config.add_cleanup(directory.cleanup)
+        stub = Path(directory.name) / "sbatch"
+        stub.write_text('#!/bin/sh\ntouch "$0.attempted"\nexit 97\n')
+        stub.chmod(0o700)
+        patch.setenv("PATH", os.pathsep.join((directory.name, os.environ["PATH"])))
+        config.sbatch_attempt = Path(str(stub) + ".attempted")
+
+
+def pytest_sessionfinish(session):
+    attempt = getattr(session.config, "sbatch_attempt", None)
+    if attempt and attempt.exists():
+        pytest.exit("Unexpected sbatch invocation without --run-slurm", returncode=1)
+
+
+def pytest_collection_modifyitems(config, items):
+    selected, excluded = [], []
+    for item in items:
+        missing = any(item.get_closest_marker(mode) and not config.getoption(f"--run-{mode}")
+                      for mode in MODES)
+        (excluded if missing else selected).append(item)
+    config.hook.pytest_deselected(items=excluded)
+    items[:] = selected
+
+
+@pytest.fixture(autouse=True)
+def require_live_server(request):
+    if request.node.get_closest_marker("live"):
+        request.getfixturevalue("live_server")
+
+
+@pytest.fixture(scope="session")
+def live_server(request):
+    """Reuse a prepared server. Launch one only with explicit permission."""
+    if not request.config.getoption("--run-live"):
+        pytest.fail("Live inference requires --run-live")
     hostname = _hostname_from_file()
     if _server_is_ready(hostname):
-        print(f"Using existing LLM test server at {_server_url(hostname)}", flush=True)
         return
-
-    if shutil.which("sbatch") and os.getenv("LLMGE_TEST_SERVER_MODE", "slurm") != "local":
+    if os.getenv("LLMGE_AUTO_START_SERVER", "0") != "1":
+        pytest.fail("Start the inference server or set LLMGE_AUTO_START_SERVER=1")
+    mode = os.getenv("LLMGE_TEST_SERVER_MODE", "local")
+    if mode == "slurm":
+        if not request.config.getoption("--run-slurm"):
+            pytest.fail("Slurm server startup also requires --run-slurm")
         _start_slurm_server()
-    else:
+    elif mode == "local":
         _start_local_server()
-
+        request.addfinalizer(_stop_local_server)
+    else:
+        pytest.fail("LLMGE_TEST_SERVER_MODE must be local or slurm")
     if not _wait_for_server():
-        raise RuntimeError(
-            "LLM test server did not become ready. "
-            "Set LLMGE_AUTO_START_SERVER=0 to skip auto-starting it."
-        )
+        pytest.fail("LLM test server did not become ready")

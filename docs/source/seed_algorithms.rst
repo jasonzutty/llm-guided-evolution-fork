@@ -23,9 +23,10 @@ this means a no-argument ``Model`` with ``fit`` and ``predict`` methods.
 Mark editable regions with the exact delimiter ``# --OPTION--``.
 Mutation chooses one segment after the first delimiter. Leave required
 imports and other fixed code before it. Keep segment order consistent
-across parents because crossover pairs segments by position. The current crossover implementation writes one segment earlier than
-the pair it prompts on. Inspect the prefix and the selected segment
-before interpreting a crossover result.
+across parents because crossover pairs segments by position. Crossover
+replaces the selected option in the first parent and keeps its note,
+prefix and other options. Only explicitly marked prompt history from
+the second parent is prepended.
 
 2. Match the configuration
 --------------------------

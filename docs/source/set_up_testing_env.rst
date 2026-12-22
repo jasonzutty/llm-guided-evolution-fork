@@ -2,22 +2,30 @@ Set up a local test
 ===================
 
 Use a checkout that preserves symlinks. The tracked ``src/cfg/constants.py``
-selects ``constants_titanic.py``. Install uv and run from the repository root.
-The first sync requires access to the Python dependencies.
+selects ``constants_titanic.py``. Start at the repository root with
+Python 3.12 and uv. Only the initial install needs package access.
 
 .. code-block:: bash
 
-   uv sync --locked --python 3.12
-   LLMGE_AUTO_START_SERVER=0 uv run --locked python -m pytest -q tests/test_individuals.py::test_individual_is_valid_python
+   uv sync --locked --only-group test --inexact --python 3.12
+   uv run --locked --only-group test python -m pytest -q
 
-The syntax check parses nine valid fixtures. Running the full suite can
-start an inference server or submit jobs. Disabling automatic startup
-does not skip tests that call a server. See ``tests/Testing.md`` for details.
+The default suite uses fixed model replies and temporary outputs.
+It checks operator behavior, fixtures, score handling and CI settings.
+The summary shows passed and deselected tests. For the PR checks
+including lint, run ``scripts/workflows/python_app.sh``.
+
+Use ``--run-evaluation`` for Titanic evaluation, ``--run-live`` for
+inference, ``--run-training`` for GPU training checks and
+``--run-slurm`` for scheduler access. Markers combine. A benchmark
+requires both live inference and evaluation. See ``tests/Testing.md``
+for preparation and server startup options.
 
 Score the seed
 --------------
 
-Supply the Titanic competition training file at
+Install the full experiment dependencies with ``uv sync --locked --python 3.12``.
+This can download large packages. Supply the Titanic competition training file at
 ``sota/Titanic/data/train.csv``. The download helper in that directory
 requires Kaggle credentials and permission to access the competition.
 

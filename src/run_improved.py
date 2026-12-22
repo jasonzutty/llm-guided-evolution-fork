@@ -705,7 +705,6 @@ def customCrossover(ind1, ind2, llm_model):
         Returns:
         str: The gene ID of the new individual.
         """
-        global GLOBAL_DATA
         out_dir = os.path.join(OUTPUT_DIR, str(GENERATION))
         config = load_yaml()
         # Retrieve gene IDs from the individuals
@@ -747,8 +746,6 @@ def customCrossover(ind1, ind2, llm_model):
         # Return the new gene ID
         return new_gene_id, failed_process
     
-    global GLOBAL_DATA
-    global DELAYED_CHECK
 
     new_gene_id1, failed_process1 = combine_elements(ind1, ind2, llm_model)
     new_gene_id2, failed_process2 = combine_elements(ind2, ind1, llm_model)
@@ -780,7 +777,6 @@ def customMutation(individual, llm_model, indpb, temp_min=0.02, temp_max=0.35):
     """
     print('customMutation, llm_model:', llm_model)
 
-    global DELAYED_CHECK
     config = load_yaml()
     old_gene_id = individual[0]
     # Generate a new gene ID

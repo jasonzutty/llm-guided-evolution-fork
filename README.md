@@ -35,16 +35,18 @@ Prompts play two different roles here. In Titanic, a [prompt template](templates
 
 ### Check the local environment
 
-Start in the repository root with [uv](https://docs.astral.sh/uv/) and Python 3.12. The initial sync can download large dependencies. This check parses sample programs without a dataset, GPU, inference server or Slurm job.
+From the repository root with [uv](https://docs.astral.sh/uv/) and Python 3.12, run the offline suite. The first command installs the small test group. The second checks the operators with fixed replies and runs the remaining offline tests without a dataset, GPU, API key or scheduler.
 
 ```bash
-uv sync --locked --python 3.12
-LLMGE_AUTO_START_SERVER=0 uv run --locked python -m pytest -q tests/test_individuals.py::test_individual_is_valid_python
+uv sync --locked --only-group test --inexact --python 3.12
+uv run --locked --only-group test python -m pytest -q
 ```
+
+Run `scripts/workflows/python_app.sh` to include CI linting. See [Testing](tests/Testing.md) for the separate evaluation, live inference, GPU training and Slurm options.
 
 ### Score the Titanic seed on a CPU
 
-The active [configuration](src/cfg/constants.py) selects Titanic. This example exercises the evaluation step without running evolution. Put the authorized Titanic competition training file at `sota/Titanic/data/train.csv`. See the [data instructions](sota/Titanic/readme.md) for the Kaggle helper. Run these commands from the repository root.
+Install the full experiment dependencies with `uv sync --locked --python 3.12` before running this example. This can download large packages. The active [configuration](src/cfg/constants.py) selects Titanic. This example exercises the evaluation step without running evolution. Put the authorized Titanic competition training file at `sota/Titanic/data/train.csv`. See the [data instructions](sota/Titanic/readme.md) for the Kaggle helper. Run these commands from the repository root.
 
 ```bash
 cd sota/Titanic

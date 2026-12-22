@@ -20,4 +20,8 @@ The result contains `fp_count,fn_count` followed by the two error counts. Both o
 
 Given `models/model_example.py`, run `uv run --locked python eval.py --variant_dir models --model model_example`. The evaluator changes to the Titanic directory, imports the module without the file extension and writes `results/example_results.csv`. It overwrites the file on a repeat run. The module must provide `Model()` with `fit(X, y)` and `predict(X)`. Only run trusted code.
 
+Only the bare `model` module can write the seed score. Variant names must be Python identifiers of the form `model_<id>` with a nonempty ID other than `seed`. The evaluator keeps underscores within the ID. A name such as `mutated_probe` is rejected before evaluation.
+
+Use `--results_dir` to redirect scores and `--save_dir` to redirect the per-ID working directories. No trained model is saved. Relative paths resolve under `sota/Titanic/`. The [test helper](../../tests/titanic_checks.py) uses fresh temporary directories for both and validates the score before removing them.
+
 See the [seed integration guide](../../docs/source/seed_algorithms.rst) before changing the interface or fitness order.
