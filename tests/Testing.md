@@ -1,5 +1,9 @@
 # Testing Documentation
 
+## Before running tests
+
+For cluster tests, run `uv run python slurm.py` from the repository root to generate local scripts. Prepare [Titanic data](../sota/Titanic/readme.md) for evaluation tests. By default pytest can launch a real server or submit a job. Setting `LLMGE_AUTO_START_SERVER=0` only disables automatic startup. Tests can still make live requests.
+
 ## Overview
 We have created unit tests dedicated to core functionalities of LLMGE. The unit tests help to validate critical stages of the evolutionary pipeline
 such as the individual evaluation and the LLM-guided crossover. These tests help to ensure that the models being generate are valid Python

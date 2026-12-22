@@ -3,7 +3,6 @@ run.sh
 #!/bin/bash
 #SBATCH --job-name=llm_opt
 #SBATCH --ntasks=2
-#SBATCH --cpus-per-task=32
 #SBATCH -c 16
 #SBATCH --mem=160G                                                 
 #SBATCH --gres=gpu:2
@@ -17,11 +16,10 @@ mixt.sh
 #!/bin/bash
 #SBATCH --job-name=AIsur_x1
 #SBATCH --ntasks=2
-#SBATCH --cpus-per-task=32
 #SBATCH -c 16
 #SBATCH --mem=160G                                             
 #SBATCH --gres=gpu:2
-#SBATCH -time=7-00:00                                                
+#SBATCH --time=7-00:00
 #SBATCH -C "TeslaV100S-PCIE-32GB"
 ------
 
@@ -37,11 +35,10 @@ python-bash-script
 #!/bin/bash
 #SBATCH --job-name=evaluateGene
 #SBATCH --ntasks=2
-#SBATCH --cpus-per-task=32
 #SBATCH -c 16
 #SBATCH --mem=160G                                                
 #SBATCH --gres=gpu:2
-#SBATCH -time=7-00:00                                                
+#SBATCH --time=7-00:00
 #SBATCH -C "TeslaV100S-PCIE-32GB"
 ------
 
@@ -50,7 +47,7 @@ llm-bash-script
 ------
 #!/bin/bash
 #SBATCH --job-name=llm_oper
-#SBATCH -time=5-00:00  
+#SBATCH --time=5-00:00
 #SBATCH --gres=gpu:2
 #SBATCH -C {}
 #SBATCH --mem=32G
@@ -59,7 +56,7 @@ llm-bash-script
 ------
 
 server-sh
----------
+------
 #!/bin/bash
 #SBATCH --job-name=LLMGE01_Server
 #SBATCH -t 7-00:00

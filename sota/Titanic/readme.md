@@ -16,11 +16,17 @@ Once uv is installed, you can set up your Python environment from within your LL
 > When running on PACE-ICE you have a limited quota in your home directory, which is why we specify using the cache folder on the scratch partition, where your quota is much larger
 
 ## Preparing Titanic Problem
-We don't want to check in data into our repository, so instead we check in scripts to pull the data. We have prepared a script to download the titanic dataset here, but you will have to first set up an API key with kaggle to utilize it. If you don't want to go through this, you can simply drop the train.csv file into sota/Titanic/data. Otherwise, please follow the instructions [Here](https://github.com/Kaggle/kaggle-api/blob/main/docs/README.md#api-credentials).
+Keep both CSVs local. From the repository root, run the following with your own [Kaggle credentials](https://github.com/Kaggle/kaggle-api/blob/main/docs/README.md#api-credentials) and access to the Titanic competition.
 
-After following the instructions, from the sota/Titanic directory, run the command `uv run ./pull_data.sh`.
+```bash
+cd sota/Titanic
+uv run ./pull_data.sh
+uv run python preprocess.py
+uv run python eval.py
+cd ../..
+```
 
-You can run the example preprocessing script with `uv run preprocess.py` to produce the data/processed_train.csv file expected by the model template script.
+If you have an authorized copy of `train.csv`, create `sota/Titanic/data/` and place it there in place of the download step. Preprocessing writes `data/processed_train.csv`. The seed evaluation writes `results/seed_results.csv` without contacting an LLM.
 
 >[!NOTE]
 > LLM-GE is set up to run code borrowed from the [Titanic Top Solution](https://www.kaggle.com/code/soham1024/titanic-data-science-eda-with-meme-solution) notebook. To get comparable results to your previous experiments, you will need to put your own pre-processing code into this sota/Titanic pipeline by replacing the preprocess.py to export your own data/processed_train.csv file.
@@ -30,14 +36,9 @@ When running LLM-GE, it will expect that:
 - a seed model will be in model.py and conform to the scikit api
 - eval script will run, import the model, train and score on the processed_train.csv
 
-You can test this by running `uv run eval.py` to get out a false positive and false negative score.
-
 ## Set Up LLM-GE
-By default, LLM-GE is set up to run to evolve an image classifier for the CIFAR-10 dataset. We will need to change the configurations to work with the Titanic problem, as well as prepare our evolution to run on pace-ice.
 
-Ensure that your settings are up to date in src/cfg/constants_titanic.py, and then constants.py is currently symlinked to it by running the collowing command from the src/cfg directory: `ln -sf constants_titanic.py constants.py`.
-
-You will then prepare your scripts by running `uv run slurm.py`. This will generate bash files that you can submit to slurm
+From the repository root, verify that `src/cfg/constants.py` points to `constants_titanic.py`. Check the configured model path and available resources. Run `uv run python slurm.py` to generate the job scripts and YAML for this checkout. This overwrites local scripts, so make persistent configuration changes in the profile or generator. Inspect the generated files before submitting.
 
 Next you will need to submit an inference server that the LLM-GE will use for mating and mutating individuals. You will do this by running: `sbatch server.sh`, this will submit the server script that slurm.py created. This will also submit the main evolution process seperately through the `island_controller.sbatch` file.
 

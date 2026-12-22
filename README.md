@@ -20,6 +20,12 @@ ______
 
 ### Setup
 
+The current default is [Titanic](sota/Titanic/readme.md). Prepare the data locally before evaluating the seed. For PACE, run `uv run python slurm.py` from the repository root after choosing your configuration. It generates local job scripts and `slurm-config/slurm_config.yaml`. Regenerate them after moving the checkout or changing configurations. Review the generated resource requests before submitting jobs.
+
+Read [the testing notes](tests/Testing.md) before running pytest. Default test startup can submit a job.
+
+#### CIFAR-10 example
+
 This code utilizes [ExquisiteNetV2](https://github.com/shyhyawJou/ExquisiteNetV2) which is copied into the sota directory.
 
 Dependencies are managed through pyproject.toml. This package can be installed with pip install . or interacted with through tools such as uv
@@ -34,7 +40,7 @@ If you wish to use features with Google's Gemini, please follow the instructions
 
 GitHub Actions workflow files in `.github/workflows/` are intentionally thin wrappers. The shell logic they run lives in `scripts/workflows/` so CI behavior can be tested and updated outside YAML:
 
-- `.github/workflows/python-app.yml` runs `scripts/workflows/python_app.sh`
+- `.github/workflows/python-app.yml` runs `scripts/workflows/python_app_no_lint.sh`
 - `.github/workflows/sphinx-deploy.yml` runs `scripts/workflows/sphinx_deploy.sh`
 - `.github/workflows/llmge_slurm.yml` runs `scripts/workflows/llmge_slurm.sh`
 - `.github/workflows/upload_test_report.yml` runs `scripts/workflows/upload_test_report.sh`

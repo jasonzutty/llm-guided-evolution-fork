@@ -2,7 +2,8 @@
 set -euo pipefail
 
 SERVER_JOB_NAME="${SERVER_JOB_NAME:-LLMGE01_Server}"
-SERVER_PORT="${SERVER_PORT:-2244}"
+export LLMGE_PORT="${SERVER_PORT:-${LLMGE_PORT:-8137}}"
+SERVER_PORT="$LLMGE_PORT"
 SLURM_TEST_SCRIPT="${SLURM_TEST_SCRIPT:-slurm-submit-test.sh}"
 SERVER_SCRIPT="${SERVER_SCRIPT:-server.sh}"
 REUSED_RUNNING_SERVER="false"
@@ -283,6 +284,8 @@ PY
 check_slurm_connectivity
 prepare_runner_paths
 prepare_titanic_data
+uv run python slurm.py
+export SUBMIT_ISLAND_CONTROLLER=0
 start_llm_server
 submit_test_job
 monitor_test_job

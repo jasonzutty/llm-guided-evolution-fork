@@ -58,6 +58,15 @@ if __name__ == "__main__":
 
     sections = parse_config_sections(content)
 
+    required = ("run.sh", "mixt.sh", "python-bash-script", "llm-bash-script", "server-sh", "islands")
+    for section in required:
+        if not sections.get(section, "").startswith("#!"):
+            raise ValueError(f"Missing or malformed {section} section in {configuration_path}")
+
+    # Slurm opens these paths before the job script starts.
+    for subdir in ("server", "islands", "evaluation", "evolution"):
+        os.makedirs(os.path.join(constants.ROOT_DIR, "run_job_outputs", subdir), exist_ok=True)
+
     # Generate run.sh
     run_sh = sections.get("run.sh", "") + f"""
 echo "launching LLM Guided Evolution"
@@ -69,7 +78,7 @@ mkdir -p "$UV_CACHE_DIR"
 echo "Using UV cache: $UV_CACHE_DIR"
 
 export SERVER_HOSTNAME=$(hostname)
-uv run python run_improved.py {constants.OUTPUT_DIR}
+uv run python run_improved.py --checkpoints "{constants.OUTPUT_DIR}/checkpoints" --global_path "{constants.OUTPUT_DIR}"
 """
     replace_script_configuration("run.sh", run_sh)
 
@@ -204,7 +213,7 @@ module load cuda
 export HF_HOME=/storage/ice-shared/vip-vvk/llm_storage/
 
 # Change to the repository root
-cd {constants.ROOT_DIR}
+cd "{constants.ROOT_DIR}" || exit 1
 
 uv run python islands_wrapper.py {constants.OUTPUT_DIR} \\
     --num_islands {constants.ISLAND_CONTROLLER_NUM_ISLANDS} \\

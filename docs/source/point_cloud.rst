@@ -172,9 +172,7 @@ Large Language Model Guided Evolution
 
         - Seed network, data files, and train file path directories listed above for global access throughout codebase.
         
-        .. image:: point_cloud_resources/constants-py-info-2.png
-
-        - Large Language Model Configuration, along with Evolutionary Alogirthm predefined configurations, population size, number of generations, and weights.
+        - Check the selected model, population size, generation count and fitness weights in the active configuration.
 
     **templates**
 
@@ -372,14 +370,9 @@ Code Workflow
 
         - train file path is the path to the train.py file used within the SOTA model.
 
-        .. image:: point_cloud_resources/exquisite-net-v2-constants-py-2.png
+        - Select the inference model in the configuration. Supply credentials through the runtime environment. Keep credentials out of code, screenshots and job logs.
 
-        - llm_model specifies which Large Language Model you intend to use either one of the localy provided ones on PACE ICE, or Google's Gemini via an API key.
-        
-
-        - Further down you can see the Evolution Cosntants/Params 
-
-        - This is where you can configure the number of elites, total num_generations, starting generation and population size. 
+        - Review the elite count, generation count and initial population size before starting a run.
 
 
 **Evolutionary Loop**
@@ -580,6 +573,11 @@ Point Transformers Integration
 ----------------------
 PointNet++ Integration
 ----------------------
+
+.. note::
+
+    Historical example only. The current checkout includes Point Transformers.
+    The PointNet++ training directory described below was removed in June 2025.
 
 **Download Dataset**
 
