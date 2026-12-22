@@ -34,8 +34,8 @@ To get started with Island Migration, follow these steps:
     ``ln -sf constants_island_migration.py src/cfg/constants.py``
 
 6. **Run the pipeline**, run slurm to set shell scripts and then run the pipeline.
-    ``uv run slurm.py``
-    ``sbatch server.sh -N`` (number of eras: generations * 5)
+    ``uv run python -m src.slurm``
+    ``sbatch run_job_outputs/launchers/server.sh 1`` (one server allocation)
 
 
 

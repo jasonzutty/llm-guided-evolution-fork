@@ -9,7 +9,7 @@ sota_root = os.path.join(root_dir, "sota", "Titanic")
 ROOT_DIR = os.getenv("LLMGE_ROOT_DIR", root_dir)
 SLURM_CONFIG_DIR = os.getenv(
     "LLMGE_SLURM_CONFIG_DIR",
-    os.path.join(ROOT_DIR, "slurm-config"),
+    os.path.join(ROOT_DIR, "scripts", "slurm"),
 )
 CLUSTER = os.getenv("LLMGE_CLUSTER", "pace-ice")
 DATA_PATH = os.path.join(ROOT_DIR, "sota/titanic/data")
@@ -54,7 +54,7 @@ ISLAND_LLMS = [LLM_QWEN, LLM_MIXTRAL, LLM_DEEPSEEK, LLM_LLAMA3, LLM_GEMMA2, LLM_
 
 ENVIRONMENT_DIR = os.path.join(ROOT_DIR, ".venv")
 LOCAL_LLM = os.getenv("LOCAL_LLM", "true").lower() in ("true", "1", "yes")
-HOSTNAME_DIR = os.path.join(ROOT_DIR, "hostname.log")
+HOSTNAME_DIR = os.path.join(ROOT_DIR, "run_job_outputs", "hostname.log")
 
 # Multi-island settings
 GLOBAL_DATA_PATH = "global_data"

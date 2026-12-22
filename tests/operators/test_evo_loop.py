@@ -1,9 +1,7 @@
-import sys
-# We are two directories down from run_improved, but running from its location
-sys.path.append('./')
-print(sys.path)
-import run_improved
 import os
+
+from src import run_improved
+
 
 def test_individual():
     individual = run_improved.toolbox.individual(llm_model=run_improved.DEFAULT_LLM_MODEL)

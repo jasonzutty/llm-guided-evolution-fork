@@ -1,20 +1,14 @@
 # Analysis Pipeline
 
-This is the standard post-run analysis flow for LLM-GE Titanic runs. Run these commands from the repository root:
+Run these commands from the repository root after completing a Titanic experiment.
 
-```bash
-cd to your root directory of the LLM-GE project.
-```
 ## Quick Batch Version
 
 ```bash
 mkdir -p analysis/results/analysis
-
-Go to root directory.
-
-run
-sbatch build_analysis_dashboard.sh
+sbatch analysis/scripts/build_analysis_dashboard.sh
 ```
+
 Then run the generated HTML file using a HTML file viewer such as VSCode's Live server extension.
 
 
@@ -173,7 +167,7 @@ This produces:
 If your run directory contains `global_gen_*.pkl` files, run:
 
 ```bash
-uv run python fitness_diversity_quantifier.py <RUN_DIR> \
+uv run python analysis/scripts/fitness_diversity_quantifier.py <RUN_DIR> \
   --include-hist \
   --csv-name fitness_diversity_summary.csv
 ```
@@ -183,7 +177,7 @@ Replace `<RUN_DIR>` with the run directory that contains `global_data/global_gen
 ##  Optional: Per-Generation Pareto Images
 
 ```bash
-uv run python create_pareto_graphs_by_generation.py <RUN_DIR> \
+uv run python analysis/scripts/create_pareto_graphs_by_generation.py <RUN_DIR> \
   --output-dir analysis/results/analysis/pareto_by_generation
 ```
 

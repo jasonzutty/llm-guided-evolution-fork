@@ -6,7 +6,7 @@ are produced by runs launched via `pace_ice_island_controller.sbatch`, extracts
 fitness tuples, and emits per-generation statistics along with a CSV summary.
 
 Example:
-    python fitness_diversity_quantifier.py qwen_focus_3 --include-hist
+    python analysis/scripts/fitness_diversity_quantifier.py qwen_focus_3 --include-hist
 """
 
 from __future__ import annotations

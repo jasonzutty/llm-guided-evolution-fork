@@ -7,8 +7,8 @@ from deap.tools import HallOfFame
 import subprocess
 import time
 import networkx as nx
-from run_improved import load_checkpoint, save_checkpoint, extract_generation
-from islands import Individual, Island, Topology, migrate, generate_graph_topology
+from src.run_improved import load_checkpoint, save_checkpoint, extract_generation
+from src.islands import Individual, Island, Topology, migrate, generate_graph_topology
 from src.cfg.constants import *
 from src.utils.print_utils import box_print
 
@@ -263,7 +263,7 @@ if __name__ == "__main__":
     island_script = ISLAND_TEMP_SCRIPT
     checkpoints = args.checkpoints
     # show usage for traceability and debug
-    print(f"Island wrapper run command: islands_wrapper.py {checkpoints} " +\
+    print(f"Island wrapper run command: python -m src.islands_wrapper {checkpoints} " +\
           f"--num_islands {args.num_islands} --llms {args.llms} --prompt_groups \"{args.prompt_groups}\" " +\
           f"--prompt_group {args.prompt_group}")
 

@@ -1,5 +1,11 @@
 # Slurm Script Setup Guide
 
+From the repository root, run `uv run python -m src.slurm` after selecting a profile. The default is `pace-ice`. Set `LLMGE_CLUSTER=ice-hammer` to select the other profile. The generator writes `scripts/slurm/slurm_config.yaml` and overwrites local files under `run_job_outputs/launchers/`. The generator submits no jobs.
+
+Review the rendered profile, GPU requests and model path before using `sbatch run_job_outputs/launchers/server.sh` from the repository root. This starts the paired island controller by default. To start inference only, use `SUBMIT_ISLAND_CONTROLLER=0 sbatch run_job_outputs/launchers/server.sh`. The server writes `run_job_outputs/hostname.log`.
+
+The two tracked example scripts (`pace_ice_run.sh` and `icehammer_run.sh`) reflect earlier experiments. Check the selected problem and resources before reusing them.
+
 This guide outlines standard Slurm directives used across scripts and provides template examples in the expected order for your HPC jobs.
 
 ## General Notes

@@ -38,10 +38,10 @@ When running LLM-GE, it will expect that:
 
 ## Set Up LLM-GE
 
-From the repository root, verify that `src/cfg/constants.py` points to `constants_titanic.py`. Check the configured model path and available resources. Run `uv run python slurm.py` to generate the job scripts and YAML for this checkout. This overwrites local scripts, so make persistent configuration changes in the profile or generator. Inspect the generated files before submitting.
+From the repository root, verify that `src/cfg/constants.py` points to `constants_titanic.py`. Check the configured model path and available resources. Run `uv run python -m src.slurm` to generate the job scripts and YAML for this checkout. This overwrites local scripts, so make persistent configuration changes in the profile or generator. Inspect the generated files before submitting.
 
-Next you will need to submit an inference server that the LLM-GE will use for mating and mutating individuals. You will do this by running: `sbatch server.sh`, this will submit the server script that slurm.py created. This will also submit the main evolution process seperately through the `island_controller.sbatch` file.
+Next you will need to submit an inference server that the LLM-GE will use for mating and mutating individuals. You will do this by running: `sbatch run_job_outputs/launchers/server.sh`, this will submit the server script that slurm.py created. This will also submit the main evolution process seperately through the `island_controller.sbatch` file.
 
-First make sure that the process runs successfully. Then on subsequent runs you can use the command line argument to `server.sh` to make it resume once the 8 hour time limit is reached. For example the command `sbatch server.sh 3` will run the server 3 times in a row, totalling 24 hours of run time.
+First make sure that the process runs successfully. Then on subsequent runs you can use the command line argument to `run_job_outputs/launchers/server.sh` to make it resume once the 8 hour time limit is reached. For example the command `sbatch run_job_outputs/launchers/server.sh 3` will run the server 3 times in a row, totalling 24 hours of run time.
 
 NOTE: running jobs at scale with large numbers of consecutive resubmissions should only be done AFTER you confirm that it runs once. Otherwise it becomes increasingly difficult to debug, and potentially uses far more resources on pace than necessary making it difficult for others to get jobs running. Don't scale up your resource utilization without careful verification that it makes sense to.

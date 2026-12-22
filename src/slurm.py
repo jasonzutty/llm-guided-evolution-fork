@@ -6,7 +6,7 @@ from src.cfg import constants
 
 def replace_script_configuration(file_path, new_config):
     if not os.path.isabs(file_path):
-        file_path = os.path.join(constants.ROOT_DIR, file_path)
+        file_path = os.path.join(constants.ROOT_DIR, "run_job_outputs", "launchers", file_path)
     with open(file_path, 'w') as f:
         f.write(new_config if new_config.endswith('\n') else new_config + '\n')
 
@@ -64,7 +64,7 @@ if __name__ == "__main__":
             raise ValueError(f"Missing or malformed {section} section in {configuration_path}")
 
     # Slurm opens these paths before the job script starts.
-    for subdir in ("server", "islands", "evaluation", "evolution"):
+    for subdir in ("launchers", "server", "islands", "evaluation", "evolution"):
         os.makedirs(os.path.join(constants.ROOT_DIR, "run_job_outputs", subdir), exist_ok=True)
 
     # Generate run.sh
@@ -78,11 +78,11 @@ mkdir -p "$UV_CACHE_DIR"
 echo "Using UV cache: $UV_CACHE_DIR"
 
 export SERVER_HOSTNAME=$(hostname)
-uv run python run_improved.py --checkpoints "{constants.OUTPUT_DIR}/checkpoints" --global_path "{constants.OUTPUT_DIR}"
+uv run python -m src.run_improved --checkpoints "{constants.OUTPUT_DIR}/checkpoints" --global_path "{constants.OUTPUT_DIR}"
 """
     replace_script_configuration("run.sh", run_sh)
 
-    # Generate src/mixt.sh
+    # Generate mixt.sh
     mixt_sh = sections.get("mixt.sh", "") + f"""
 echo "Launching AIsurBL"
 hostname
@@ -93,9 +93,9 @@ export TOKENIZERS_PARALLELISM=false
 export UV_CACHE_DIR="${{TMPDIR:-${{SLURM_TMPDIR:-/tmp}}}}/uv-cache-${{SLURM_JOB_ID:-$$}}"
 mkdir -p "$UV_CACHE_DIR"
 echo "Using UV cache: $UV_CACHE_DIR"
-uv run python llm_crossover.py '{constants.SLURM_MIXT_INPUT_X}' '{constants.SLURM_MIXT_INPUT_Y}' '{constants.SLURM_MIXT_OUTPUT}'  --top_p {constants.SLURM_MIXT_TOP_P}   --temperature {constants.SLURM_MIXT_TEMPERATURE} --apply_quality_control '{constants.SLURM_MIXT_APPLY_QUALITY_CONTROL}' --bit {constants.SLURM_MIXT_BIT}
+uv run python src/llm_crossover.py '{constants.SLURM_MIXT_INPUT_X}' '{constants.SLURM_MIXT_INPUT_Y}' '{constants.SLURM_MIXT_OUTPUT}'  --top_p {constants.SLURM_MIXT_TOP_P}   --temperature {constants.SLURM_MIXT_TEMPERATURE} --apply_quality_control '{constants.SLURM_MIXT_APPLY_QUALITY_CONTROL}' --bit {constants.SLURM_MIXT_BIT}
 """
-    replace_script_configuration("src/mixt.sh", mixt_sh)
+    replace_script_configuration("mixt.sh", mixt_sh)
 
     # Get LLM GPU constraint
     llm_gpu = sections.get("llm-gpu", "").strip()
@@ -144,7 +144,7 @@ module load cuda
 export HF_HOME=/storage/ice-shared/vip-vvk/llm_storage/
 
 # Run Python script
-uv run python run_improved.py --checkpoints {} --global_path {} --llm_model {} --prompt_group {}
+uv run python -m src.run_improved --checkpoints {} --global_path {} --llm_model {} --prompt_group {}
 """
 
     # Generate server.sh
@@ -170,7 +170,7 @@ echo "Using UV cache: $UV_CACHE_DIR"
 
 export SERVER_HOSTNAME=$(hostname)
 
-HOSTNAME_FILE=$(pwd)"/hostname.log"
+HOSTNAME_FILE=$(pwd)"/run_job_outputs/hostname.log"
 
 # Write hostname to file so tests can find the server
 echo "$SERVER_HOSTNAME" > "$HOSTNAME_FILE"
@@ -183,16 +183,16 @@ echo "SUBMIT_ISLAND_CONTROLLER=${{SUBMIT_ISLAND_CONTROLLER:-<not set>}}"
 if [ "${{SUBMIT_ISLAND_CONTROLLER:-1}}" = "1" ]; then
     # Submit the paired island-controller job from here so the two stay in sync.
     echo "Submitting island controller (count=$COUNT)"
-    sbatch island_controller.sbatch "$COUNT" "$SLURM_JOB_ID"
+    sbatch run_job_outputs/launchers/island_controller.sbatch "$COUNT" "$SLURM_JOB_ID"
 else
     echo "Skipping island controller submission (SUBMIT_ISLAND_CONTROLLER=${{SUBMIT_ISLAND_CONTROLLER}})"
 fi
 
-uv run python -m uvicorn server:app --host $SERVER_HOSTNAME --port {constants.PORT} --workers 1
+uv run python -m uvicorn src.server:app --host $SERVER_HOSTNAME --port {constants.PORT} --workers 1
 """
     server_config = sections.get("server-sh", "")
     replace_script_configuration("server.sh", server_config + local_llm_server)
-    print(f"Generated server.sh with config:\n{server_config}")
+    print(f"Generated run_job_outputs/launchers/server.sh with config:\n{server_config}")
 
     # Generate unified island_controller.sbatch
     island_controller = sections.get("island-controller", sections.get("islands", "")) + f"""
@@ -215,7 +215,7 @@ export HF_HOME=/storage/ice-shared/vip-vvk/llm_storage/
 # Change to the repository root
 cd "{constants.ROOT_DIR}" || exit 1
 
-uv run python islands_wrapper.py {constants.OUTPUT_DIR} \\
+uv run python -m src.islands_wrapper {constants.OUTPUT_DIR} \\
     --num_islands {constants.ISLAND_CONTROLLER_NUM_ISLANDS} \\
     --llms {constants.ISLAND_CONTROLLER_LLMS} \\
     --prompt_groups "{constants.ISLAND_CONTROLLER_PROMPT_GROUPS}"
@@ -227,7 +227,7 @@ if (( COUNT > 1 )); then
         scancel "$PREV_SERVER_JOB_ID"
     fi
     echo "Controller completed; launching next server iteration with count: $NEXT_COUNT"
-    sbatch server.sh "$NEXT_COUNT"
+    sbatch run_job_outputs/launchers/server.sh "$NEXT_COUNT"
 fi
 """
     island_controller = island_controller.replace(
@@ -235,7 +235,7 @@ fi
         "#SBATCH --job-name=IslandsController"
     )
     replace_script_configuration("island_controller.sbatch", island_controller)
-    print(f"Generated island_controller.sbatch")
+    print("Generated run_job_outputs/launchers/island_controller.sbatch")
 
     # Save templates to YAML for runtime use
     save_to_yaml(llm_script, python_script, llm_gpu, islands_script)

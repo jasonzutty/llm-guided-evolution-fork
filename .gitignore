@@ -56,12 +56,15 @@ sota/ExquisiteNetV2/cifar-10-python/
 *.code-workspace
 mujoco_rl_output
 previous_runs
-# Rendered by slurm.py from slurm-config/*.txt
+# Legacy generated files may still exist in student checkouts.
 /run.sh
 /server.sh
 /island_controller.sbatch
 /src/mixt.sh
 /slurm-config/slurm_config.yaml
+
+# Rendered by python -m src.slurm from scripts/slurm/*.txt
+/scripts/slurm/slurm_config.yaml
 templates/**/mutant*.sh
 
 # Local jobs and experiment state

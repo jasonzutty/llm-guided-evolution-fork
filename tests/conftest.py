@@ -10,12 +10,13 @@ import urllib.request
 from pathlib import Path
 
 # Import PORT from constants
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from cfg import constants
 
 
 ROOT = Path(__file__).resolve().parents[1]
-HOSTNAME_FILE = ROOT / "hostname.log"
+HOSTNAME_FILE = ROOT / "run_job_outputs" / "hostname.log"
 PORT = constants.PORT
 READY_TIMEOUT = int(os.getenv("LLM_SERVER_READY_TIMEOUT", "3600"))
 READY_CHECK_INTERVAL = int(os.getenv("LLM_SERVER_READY_CHECK_INTERVAL", "10"))
@@ -79,13 +80,13 @@ def _wait_for_server(timeout=READY_TIMEOUT):
 
 
 def _start_slurm_server():
-    print("Submitting LLM test server job with sbatch server.sh", flush=True)
+    print("Submitting LLM test server job with sbatch run_job_outputs/launchers/server.sh", flush=True)
     result = subprocess.run(
         [
             "sbatch",
             "--parsable",
             "--export=ALL,SUBMIT_ISLAND_CONTROLLER=0",
-            "server.sh",
+            "run_job_outputs/launchers/server.sh",
         ],
         cwd=ROOT,
         capture_output=True,
@@ -108,6 +109,7 @@ def _start_local_server():
     global _local_server_process
 
     hostname = socket.gethostname()
+    HOSTNAME_FILE.parent.mkdir(parents=True, exist_ok=True)
     HOSTNAME_FILE.write_text(f"{hostname}\n")
 
     env = os.environ.copy()
@@ -121,7 +123,7 @@ def _start_local_server():
             "uv",
             "run",
             "uvicorn",
-            "server:app",
+            "src.server:app",
             "--host",
             hostname,
             "--port",

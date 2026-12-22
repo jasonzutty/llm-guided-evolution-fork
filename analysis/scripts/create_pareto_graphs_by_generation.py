@@ -20,8 +20,8 @@ INVALID_FITNESS = {
     (-9999999999, 9999999999, 9999999999),
 }
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_RESULTS_DIR = os.path.join(SCRIPT_DIR, "sota", "Surrogate", "results")
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+DEFAULT_RESULTS_DIR = os.path.join(REPO_ROOT, "sota", "Surrogate", "results")
 GIF_DURATION_MS = 500
 CREATE_GIF = True
 METRICS = ["Kendall_Tau", "MSE", "Runtime"]
@@ -76,7 +76,7 @@ def resolve_results_dir():
     if discover_generations(DEFAULT_RESULTS_DIR):
         return DEFAULT_RESULTS_DIR
 
-    pattern = os.path.join(SCRIPT_DIR, "**", "global_gen_*.pkl")
+    pattern = os.path.join(REPO_ROOT, "**", "global_gen_*.pkl")
     matches = glob.glob(pattern, recursive=True)
     if not matches:
         return DEFAULT_RESULTS_DIR

@@ -25,13 +25,13 @@ Generic Architecture
    Environment + data setup
            |
            v
-   LLM server Slurm job: server.sh
+   LLM server Slurm job: run_job_outputs/launchers/server.sh
            |
            v
-   Server readiness check: hostname.log + curl
+   Server readiness check: run_job_outputs/hostname.log + curl
            |
            v
-   Test Slurm job: slurm-submit-test.sh
+   Test Slurm job: scripts/slurm/slurm-submit-test.sh
            |
            v
    JUnit XML report + benchmark output
@@ -58,11 +58,11 @@ Main Components
      - Stores the Python environment in ``scratch`` to avoid home directory quota issues.
    * - Titanic data setup
      - Downloads and preprocesses data needed by the tests.
-   * - ``server.sh``
+   * - ``run_job_outputs/launchers/server.sh``
      - Starts the LLM server as a separate Slurm job.
-   * - ``hostname.log``
+   * - ``run_job_outputs/hostname.log``
      - Passes the server node hostname back to the workflow.
-   * - ``slurm-submit-test.sh``
+   * - ``scripts/slurm/slurm-submit-test.sh``
      - Runs the actual test job on Slurm resources.
    * - ``tests/results/report.xml``
      - Stores JUnit-style test results.

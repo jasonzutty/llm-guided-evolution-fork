@@ -1,7 +1,7 @@
 ## Guided Evolution:
 
 <p align="left">
-  <img src="./assets/header.png" alt="">
+  <img src="./docs/assets/header.png" alt="">
 </p>
 <br>
 
@@ -18,9 +18,21 @@ The effectiveness of the Guided Evolution (GE) framework is showcased in the evo
 
 ______
 
-### Setup
+### Getting started
 
-The current default is [Titanic](sota/Titanic/readme.md). Prepare the data locally before evaluating the seed. For PACE, run `uv run python slurm.py` from the repository root after choosing your configuration. It generates local job scripts and `slurm-config/slurm_config.yaml`. Regenerate them after moving the checkout or changing configurations. Review the generated resource requests before submitting jobs.
+Start with the [Titanic seed evaluation](sota/Titanic/readme.md) on a CPU. It needs local data and runs without an inference server.
+
+| Task | Where to look |
+| --- | --- |
+| Explore the evolution loop and operators | [src/](src/) |
+| Choose a problem and its evaluator | [sota/](sota/) |
+| Edit prompts | [templates/](templates/) |
+| Prepare a cluster run | [scripts/slurm/](scripts/slurm/SETUP.md) |
+| Compare completed runs | [analysis/](analysis/PIPELINE.md) |
+
+Run commands from the repository root. Use Python module names for the engine (`src.run_improved`), island controller (`src.islands_wrapper`) and inference service (`src.server:app`).
+
+For PACE, regenerate launchers after moving a checkout or changing profiles with `uv run python -m src.slurm`. Review the generated files in `run_job_outputs/launchers/` before submitting jobs. Scripts left in the root by older versions are stale.
 
 Read [the testing notes](tests/Testing.md) before running pytest. Default test startup can submit a job.
 
@@ -55,14 +67,14 @@ ______
 
 #### ExqusiteNetV2
 <p align="center">
-  <img src="./assets/ge_run1.gif" alt="">
+  <img src="./docs/assets/ge_run1.gif" alt="">
 </p>
 
 ______
 
 ### Paper
 
-[LLM Guided Evolution - The Automation of Models Advancing Models](./assets/paper/LLM_Guided_Evolution___The_Automation_of_Models_Advancing_Models.pdf)
+[LLM Guided Evolution - The Automation of Models Advancing Models](./docs/assets/paper/LLM_Guided_Evolution___The_Automation_of_Models_Advancing_Models.pdf)
 
 
 ### Cited by DeepMind **AlphaEvolve**

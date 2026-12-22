@@ -37,11 +37,9 @@ html_static_path = ['_static']
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path('..', '..', 'src', 'utils').resolve()))
-sys.path.insert(0, str(Path('..', '..', 'src', 'cfg').resolve()))
-sys.path.insert(0, str(Path('..', '..', 'src').resolve()))
-sys.path.insert(0, str(Path('..', '..').resolve()))
-print(sys.path)
+root = Path(__file__).resolve().parents[2]
+for directory in (root / "src/utils", root / "src/cfg", root / "src", root):
+    sys.path.insert(0, str(directory))
 # apidoc_modules = [
 #     {'path': '../../run_imporved.py', 'destination': 'source/'},
 #     {'path': '../../src/llm_crossover.py', 'destination': 'source/'},

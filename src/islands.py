@@ -1,5 +1,4 @@
 import networkx as nx
-import matplotlib.pyplot as plt
 from enum import Enum
 import math
 import heapq

@@ -2,7 +2,7 @@
 
 ## Before running tests
 
-For cluster tests, run `uv run python slurm.py` from the repository root to generate local scripts. Prepare [Titanic data](../sota/Titanic/readme.md) for evaluation tests. By default pytest can launch a real server or submit a job. Setting `LLMGE_AUTO_START_SERVER=0` only disables automatic startup. Tests can still make live requests.
+For cluster tests, run `uv run python -m src.slurm` from the repository root to generate local scripts. Prepare [Titanic data](../sota/Titanic/readme.md) for evaluation tests. By default pytest can launch a real server or submit a job. Setting `LLMGE_AUTO_START_SERVER=0` only disables automatic startup. Tests can still make live requests.
 
 ## Overview
 We have created unit tests dedicated to core functionalities of LLMGE. The unit tests help to validate critical stages of the evolutionary pipeline
@@ -18,8 +18,8 @@ Tests the LLM-guided crossover function on pairs of frozen individuals. Given ge
 
 ## Prerequistes
 What is required before running:
-- The LLM server is started automatically when pytest starts. If `hostname.log` already points to a ready server, pytest reuses it.
-- On Pace Ice, pytest submits `server.sh` through Slurm without starting the island controller.
+- The LLM server is started automatically when pytest starts. If `run_job_outputs/hostname.log` already points to a ready server, pytest reuses it.
+- On Pace Ice, pytest submits `run_job_outputs/launchers/server.sh` through Slurm without starting the island controller.
 - To disable automatic server startup for collection or non-LLM debugging, run with `LLMGE_AUTO_START_SERVER=0`.
 
 ## Running the Tests

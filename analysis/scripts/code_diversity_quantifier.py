@@ -558,7 +558,7 @@ def format_float(value: float | None) -> str:
 def main() -> None:
     args = parse_args()
     run_directory = args.run_directory.resolve()
-    default_models_root = Path(__file__).resolve().parent / "sota" / "ExquisiteNetV2" / "models"
+    default_models_root = Path(__file__).resolve().parents[2] / "sota" / "ExquisiteNetV2" / "models"
     models_root = (args.models_root or default_models_root).resolve()
 
     print(f"[DEBUG] Run directory: {run_directory}")
