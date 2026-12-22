@@ -1,104 +1,106 @@
-CI/CD Slurm Testing Architecture
-================================
+Slurm integration tests
+=======================
 
-Purpose
--------
+The ``Submit Slurm Job`` workflow in ``.github/workflows/llmge_slurm.yml``
+runs on pushes to ``main`` and manual dispatch. It uses real cluster
+resources. For an offline check, see :doc:`set_up_testing_env`.
+For the PACE-ICE runner and Kaggle setup, see :doc:`github_actions_runner`.
 
-This workflow runs the project's tests on the ICE/PACE Slurm cluster through a self-hosted GitHub Actions runner.
+.. figure:: diagrams/slurm.svg
+   :alt: The runner prepares a server, checks its host and port, submits pytest and collects the report.
+   :width: 100%
 
-It prepares the Python environment and Titanic data, starts the LLM server as a separate Slurm job, submits the test job, monitors completion, verifies success, summarizes test results, and uploads reports/artifacts.
+   The server and test run as separate Slurm jobs. The runner coordinates
+   them through the scheduler and a shared checkout.
 
-Generic Architecture
+Prepare the checkout
 --------------------
 
-.. code-block:: text
-
-   GitHub push / manual run
-           |
-           v
-   GitHub Actions workflow
-           |
-           v
-   Self-hosted runner on ICE
-           |
-           v
-   Environment + data setup
-           |
-           v
-   LLM server Slurm job: server.sh
-           |
-           v
-   Server readiness check: hostname.log + curl
-           |
-           v
-   Test Slurm job: slurm-submit-test.sh
-           |
-           v
-   JUnit XML report + benchmark output
-           |
-           v
-   GitHub artifact upload + documentation suggestions
-
-Main Components
----------------
+From the repository root, inspect ``scripts/workflows/llmge_slurm.sh``.
+Running this script can submit both jobs. The first steps explain most
+failures that occur before a server job ID appears.
 
 .. list-table::
    :header-rows: 1
-   :widths: 30 70
+   :widths: 28 72
 
-   * - Component
-     - Purpose
-   * - GitHub Actions workflow
-     - Orchestrates the full CI pipeline.
-   * - Self-hosted runner
-     - Connects GitHub Actions to the ICE/PACE cluster.
-   * - Slurm connectivity check
-     - Verifies that ``sbatch``, ``scontrol``, and ``sinfo`` work before running jobs.
-   * - Scratch ``.venv`` symlink
-     - Stores the Python environment in ``scratch`` to avoid home directory quota issues.
-   * - Titanic data setup
-     - Downloads and preprocesses data needed by the tests.
-   * - ``server.sh``
-     - Starts the LLM server as a separate Slurm job.
-   * - ``hostname.log``
-     - Passes the server node hostname back to the workflow.
-   * - ``slurm-submit-test.sh``
-     - Runs the actual test job on Slurm resources.
-   * - ``tests/results/report.xml``
-     - Stores JUnit-style test results.
-   * - ``doc_checker.py``
-     - Generates documentation suggestions from code changes.
+   * - Step
+     - What to check in the log
+   * - Scheduler
+     - The script locates ``sbatch``, runs ``scontrol ping`` and checks
+       ``sinfo``. If one fails, check the runner host and environment.
+   * - Scratch storage
+     - The script links ``.venv`` to ``~/scratch/.venv_runner`` and
+       ``.cache`` to ``~/scratch/.cache_runner``. Compare the logged
+       resolved paths with the expected locations. These paths are
+       shared across runs under the same account.
+   * - Titanic
+     - The script checks for raw and processed training files, then
+       uses Kaggle and preprocessing as needed. Check competition
+       access if the download fails.
+   * - Launchers
+     - ``uv run python -m src.slurm`` regenerates the profile YAML and
+       launchers. Inspect ``run_job_outputs/launchers/server.sh`` for
+       model, account, GPU and wall time settings before using the workflow.
 
-System Interactions
--------------------
+Start or reuse the inference server
+------------------------------------
 
-The workflow interacts with three external systems:
+The workflow exports ``SUBMIT_ISLAND_CONTROLLER=0`` so a newly submitted
+server does not also launch evolution. It searches the runner account's
+jobs by ``SERVER_JOB_NAME`` (default ``LLMGE01_Server``).
 
-GitHub Actions
-   Triggers the pipeline, runs orchestration logic, prints summaries, and uploads artifacts.
+#. For a running job, it prefers ``.cache/hostname.log`` and otherwise
+   uses ``run_job_outputs/hostname.log``. A missing record stops the
+   workflow. Check the recorded host against the job's allocated node.
+#. If no running server passes the probe, the script looks for a pending
+   or configuring job before submitting a new one. A new submission
+   clears the previous checkout hostname file.
+#. The launcher writes its hostname before starting the server. The
+   runner tries the full and short hostnames with ``GET /``. It uses
+   ``SERVER_PORT``, then ``LLMGE_PORT``, then 8137. A successful probe
+   caches the hostname. It establishes HTTP liveness only. Confirm model
+   identity and a successful generation separately.
 
-ICE/PACE Slurm Cluster
-   Schedules the LLM server job and the test job on compute resources.
+Run and diagnose the tests
+--------------------------
 
-Kaggle API
-   Downloads the Titanic dataset when ``train.csv`` is missing.
+The runner submits ``scripts/slurm/slurm-submit-test.sh``. The job requests
+one H100 or H200 and installs the full locked environment. It enables
+``--run-live --run-evaluation`` for pytest. It leaves the separate
+CIFAR training and nested scheduler checks disabled. Automatic server
+startup is disabled inside the test job. If its probe fails, compare
+the compute node's hostname file and port with the runner's log.
 
-External References
--------------------
+For an existing job, run these read-only checks on the runner host.
+Replace the example number with the server or test job ID from the log.
 
-* `GitHub Actions documentation <https://docs.github.com/en/actions/get-started/understand-github-actions>`__
-* `Self-hosted runners <https://docs.github.com/en/actions/hosting-your-own-runners/about-self-hosted-runners>`__
-* `GitHub Actions workflow syntax <https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions>`__
-* `GitHub Actions artifacts <https://docs.github.com/en/actions/using-workflows/storing-workflow-data-as-artifacts>`__
-* `Slurm Workload Manager documentation <https://slurm.schedmd.com/documentation.html>`__
-* `sbatch documentation <https://slurm.schedmd.com/sbatch.html>`__
-* `squeue documentation <https://slurm.schedmd.com/squeue.html>`__
-* `sacct documentation <https://slurm.schedmd.com/sacct.html>`__
-* `Kaggle API documentation <https://github.com/Kaggle/kaggle-api>`__
-* `pytest documentation <https://docs.pytest.org/>`__
-* `uv documentation <https://docs.astral.sh/uv/>`__
+.. code-block:: bash
 
-Summary
--------
+   job_id=12345
+   squeue -j "$job_id"
+   sacct -j "$job_id" --format=JobID,JobName,State,ExitCode,Elapsed
 
-At a high level, GitHub Actions acts as the controller, the self-hosted runner acts as the bridge to ICE/PACE, Slurm runs the server and tests, and the workflow collects the final test and report artifacts back into GitHub.
+A job leaving the queue can have failed. The workflow checks for
+``COMPLETED`` in accounting before printing its test summary.
+
+* **Server failure.** Inspect ``run_job_outputs/server/slurm-<job>.out``
+  with the PACE-ICE profile. Check model access and the allocated GPUs.
+* **Test failure.** Inspect ``slurm-<job>.out`` and ``slurm-<job>.err``
+  in the submission directory. Look for individual cases and captured
+  output in ``tests/results/report.xml``. The benchmark prints the
+  baseline and new counts and discards each temporary result directory
+  after reading the score. Missing or malformed scores fail the test.
+* **Missing artifact.** The summary step runs ``src/doc_checker.py``
+  after a successful test job. The workflow attempts both uploads even
+  on failure, so check which files were actually produced. Follow
+  :doc:`github_page_cicd` to trace a report into the history.
+
+References
+----------
+
+* `Slurm submission <https://slurm.schedmd.com/sbatch.html>`_,
+  `queue <https://slurm.schedmd.com/squeue.html>`_ and
+  `accounting <https://slurm.schedmd.com/sacct.html>`_
+* `Kaggle CLI <https://github.com/Kaggle/kaggle-api>`_,
+  `uv <https://docs.astral.sh/uv/>`_ and `pytest <https://docs.pytest.org/>`_

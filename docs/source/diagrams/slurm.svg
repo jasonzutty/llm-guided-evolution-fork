@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 348" role="img" aria-labelledby="title desc">
+  <title id="title">Slurm test workflow</title>
+  <desc id="desc">The Actions runner prepares the checkout, checks the server and submits the test job. Tests call the server. The runner collects the test output for GitHub.</desc>
+  <rect width="680" height="348" rx="12" fill="#f4f7fb"/>
+  <g fill="#dce9fa" stroke="#7092b8">
+    <rect x="20" y="48" width="250" height="66" rx="9"/>
+    <rect x="20" y="158" width="250" height="66" rx="9"/>
+    <rect x="20" y="264" width="250" height="66" rx="9"/>
+  </g>
+  <g fill="#d9f4ee" stroke="#519a8b">
+    <rect x="410" y="48" width="250" height="66" rx="9"/>
+    <rect x="410" y="158" width="250" height="66" rx="9"/>
+  </g>
+  <g fill="#365674">
+    <rect x="144" y="114" width="2" height="41"/>
+    <rect x="270" y="80" width="137" height="2"/>
+    <rect x="270" y="190" width="137" height="2"/>
+    <rect x="534" y="117" width="2" height="41"/>
+    <rect x="534" y="224" width="2" height="73"/>
+    <rect x="273" y="296" width="262" height="2"/>
+    <polygon points="145,157 139,147 151,147"/>
+    <polygon points="409,81 399,75 399,87"/>
+    <polygon points="409,191 399,185 399,197"/>
+    <polygon points="535,115 529,125 541,125"/>
+    <polygon points="271,297 281,291 281,303"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="16" fill="#153550" text-anchor="middle">
+    <g font-weight="bold">
+      <text x="145" y="30">GitHub Actions runner</text>
+      <text x="535" y="30">Slurm compute jobs</text>
+      <text x="145" y="76">1. Prepare checkout</text>
+      <text x="535" y="76">2. Start or reuse server</text>
+      <text x="145" y="186">3. Check host and port</text>
+      <text x="535" y="186">4. Run pytest</text>
+      <text x="145" y="292">5. Upload artifacts</text>
+    </g>
+    <text x="145" y="98">Scratch, data, launchers</text>
+    <text x="535" y="98">Write hostname.log</text>
+    <text x="145" y="208">Probe GET /</text>
+    <text x="535" y="208">Write report.xml</text>
+    <text x="145" y="314">JUnit and suggestions</text>
+    <text x="340" y="71">Find or queue</text>
+    <text x="340" y="181">Submit test</text>
+    <text x="548" y="142" text-anchor="start">Inference</text>
+    <text x="406" y="285">Job state and report</text>
+  </g>
+</svg>

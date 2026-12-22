@@ -6,6 +6,10 @@ import time
 import signal
 import sys
 
+import pytest
+
+
+@pytest.mark.training
 def test_train_quick(tmp_path):
     """
     Quick smoke test - trains for only a few batches to verify it works.
@@ -40,7 +44,7 @@ def test_train_quick(tmp_path):
     # Use Popen to stream output in real-time (shows progress)
     process = subprocess.Popen(
         [
-            'uv', 'run', 'sota/ExquisiteNetV2/train.py',
+            sys.executable, 'sota/ExquisiteNetV2/train.py',
             '-bs', '30',              # Large batch size = fewer batches
             '-network', 'network',
             '-data', 'sota/ExquisiteNetV2/cifar10',

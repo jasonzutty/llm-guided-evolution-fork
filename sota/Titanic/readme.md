@@ -1,46 +1,27 @@
-# README For VIP Bootcamp Students
-## Working on PACE-ICE
-LLM-GE is resource intensive when running with local LLMS. There are ways to configure LLM-GE to run with API calls, but for this readme, we are going to use local models.
-You will want to begin by logging on to PACE-ICE. You can do this by following the instructions [Here](https://gatech.service-now.com/home?id=kb_article_view&sysparm_article=KB0042100).
+# Titanic seed evaluation
 
-Once logged into PACE-ICE, you will land on a login node. 
-> [!IMPORTANT]
-> You should not be doing any work on a login node, as soon as you land on one you should put yourself on a remote session on a compute node. 
-> For this guide, we recommend requesting a GPU for this session so that you can ensure you set up a proper environment. You can do so with `srun -G 1 --pty bash`.
+From the repository root, install dependencies with `uv sync --locked --python 3.12`. The commands below run inside `sota/Titanic`.
 
-We recommend installing a tool called uv for Python package management. Instructions for the install can be found [Here](https://docs.astral.sh/uv/getting-started/installation/). But on this system, you can simply type `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+## Prepare data
 
-Once uv is installed, you can set up your Python environment from within your LLM-GE directory by running `uv sync --cache-dir ~/scratch/.uv`.
+Place your authorized Titanic competition training file at `data/train.csv`. Alternatively, after accepting the competition rules and configuring Kaggle credentials outside the checkout, run `uv run --locked bash pull_data.sh`. The helper requests only the training file. Check that the CSV is present before preprocessing.
 
-> [!NOTE]
-> When running on PACE-ICE you have a limited quota in your home directory, which is why we specify using the cache folder on the scratch partition, where your quota is much larger
+```bash
+uv run --locked python preprocess.py
+uv run --locked python eval.py
+cat results/seed_results.csv
+```
 
-## Preparing Titanic Problem
-We don't want to check in data into our repository, so instead we check in scripts to pull the data. We have prepared a script to download the titanic dataset here, but you will have to first set up an API key with kaggle to utilize it. If you don't want to go through this, you can simply drop the train.csv file into sota/Titanic/data. Otherwise, please follow the instructions [Here](https://github.com/Kaggle/kaggle-api/blob/main/docs/README.md#api-credentials).
+[preprocess.py](preprocess.py) writes `data/processed_train.csv`. [eval.py](eval.py) imports `Model` from [model.py](model.py), fits on 80% of the processed rows and predicts on the remaining 20%. The split uses `random_state=0`. The separate `--random_seed` argument defaults to 42 and seeds Python and NumPy.
 
-After following the instructions, from the sota/Titanic directory, run the command `uv run ./pull_data.sh`.
+The result contains `fp_count,fn_count` followed by the two error counts. Both objectives are minimized. With 891 input rows the validation partition contains 179 examples. Preprocessing happens before the split, so treat this as a pipeline smoke test. It does not estimate performance on the private competition test set.
 
-You can run the example preprocessing script with `uv run preprocess.py` to produce the data/processed_train.csv file expected by the model template script.
+## Evaluate an existing variant
 
->[!NOTE]
-> LLM-GE is set up to run code borrowed from the [Titanic Top Solution](https://www.kaggle.com/code/soham1024/titanic-data-science-eda-with-meme-solution) notebook. To get comparable results to your previous experiments, you will need to put your own pre-processing code into this sota/Titanic pipeline by replacing the preprocess.py to export your own data/processed_train.csv file.
+Given `models/model_example.py`, run `uv run --locked python eval.py --variant_dir models --model model_example`. The evaluator changes to the Titanic directory, imports the module without the file extension and writes `results/example_results.csv`. It overwrites the file on a repeat run. The module must provide `Model()` with `fit(X, y)` and `predict(X)`. Only run trusted code.
 
-When running LLM-GE, it will expect that:
-- data will be in data/processed_train.csv with truth data
-- a seed model will be in model.py and conform to the scikit api
-- eval script will run, import the model, train and score on the processed_train.csv
+Only the bare `model` module can write the seed score. Variant names must be Python identifiers of the form `model_<id>` with a nonempty ID other than `seed`. The evaluator keeps underscores within the ID. A name such as `mutated_probe` is rejected before evaluation.
 
-You can test this by running `uv run eval.py` to get out a false positive and false negative score.
+Use `--results_dir` to redirect scores and `--save_dir` to redirect the per-ID working directories. No trained model is saved. Relative paths resolve under `sota/Titanic/`. The [test helper](../../tests/titanic_checks.py) uses fresh temporary directories for both and validates the score before removing them.
 
-## Set Up LLM-GE
-By default, LLM-GE is set up to run to evolve an image classifier for the CIFAR-10 dataset. We will need to change the configurations to work with the Titanic problem, as well as prepare our evolution to run on pace-ice.
-
-Ensure that your settings are up to date in src/cfg/constants_titanic.py, and then constants.py is currently symlinked to it by running the collowing command from the src/cfg directory: `ln -sf constants_titanic.py constants.py`.
-
-You will then prepare your scripts by running `uv run slurm.py`. This will generate bash files that you can submit to slurm
-
-Next you will need to submit an inference server that the LLM-GE will use for mating and mutating individuals. You will do this by running: `sbatch server.sh`, this will submit the server script that slurm.py created. This will also submit the main evolution process seperately through the `island_controller.sbatch` file.
-
-First make sure that the process runs successfully. Then on subsequent runs you can use the command line argument to `server.sh` to make it resume once the 8 hour time limit is reached. For example the command `sbatch server.sh 3` will run the server 3 times in a row, totalling 24 hours of run time.
-
-NOTE: running jobs at scale with large numbers of consecutive resubmissions should only be done AFTER you confirm that it runs once. Otherwise it becomes increasingly difficult to debug, and potentially uses far more resources on pace than necessary making it difficult for others to get jobs running. Don't scale up your resource utilization without careful verification that it makes sense to.
+See the [seed integration guide](../../docs/source/seed_algorithms.rst) before changing the interface or fitness order.

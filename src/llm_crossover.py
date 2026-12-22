@@ -8,39 +8,54 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from cfg.constants import *
-from utils.print_utils import box_print
-from llm_utils import (split_file, submit_mixtral, submit_mixtral_hf, 
-                       llm_code_qc, str2bool, extract_note, generate_augmented_code, 
-                       clean_code_from_llm, retrieve_base_code)
+from src import llm_utils
+from src.cfg.constants import *
+from src.utils.print_utils import box_print
 
 
 def augment_network(input_filename_x, input_filename_y, output_filename,
                     top_p=0.15, llm_model=LLM_QWEN, temperature=0.1, apply_quality_control=False):
-    """Augment Python Network Script.
-    
+    """Generate a child by replacing one option in parent X.
+
+    Compare matching positions in random order, using the first differing
+    pair or the last pair inspected if all match. Preserve X's prefix and
+    the selected option's note. An empty response falls back to the prompt.
+
     Parameters
     ----------
-    input_filename_x : os.PathLike
-        _description_
-    input_filename_y : os.PathLike
-        _description_
-    output_filename : os.PathLike
-        _description_
+    input_filename_x : str or os.PathLike
+        Parent module that supplies the child's structure and unchanged options.
+    input_filename_y : str or os.PathLike
+        Second parent supplying the paired option and any prompt history.
+    output_filename : str or os.PathLike
+        Child module to create or overwrite in an existing directory.
     top_p : float, optional
-        _description_, by default 0.15
+        Cumulative probability cutoff for nucleus sampling. Defaults to 0.15.
     llm_model : str, optional
-        _description_, by default LLM_QWEN
+        Model identifier used to select the generation client. Defaults to ``LLM_QWEN``.
     temperature : float, optional
-        _description_, by default 0.1
+        Sampling temperature passed to the client. Defaults to 0.1.
     apply_quality_control : bool, optional
-        _description_, by default False
+        Request the experimental check against the corresponding seed option.
+        Disabled by default.
+
+    Returns
+    -------
+    None
+        Writes the child to disk.
+
+    Raises
+    ------
+    ValueError
+        If either parent lacks a ``# --OPTION--`` marker.
     """
     # Split the input files
-    parts_x = split_file(input_filename_x)
-    parts_y = split_file(input_filename_y)
+    parts_x = llm_utils.split_file(input_filename_x)
+    parts_y = llm_utils.split_file(input_filename_y)
     # Create tuples of parts to be augmented
     parts = [(x, y, idx) for idx, (x, y) in enumerate(zip(parts_x[1:], parts_y[1:]))]
+    if not parts:
+        raise ValueError("Both parents need at least one # --OPTION-- marker")
     random.shuffle(parts)
     # Find differing parts
     for x, y, augment_idx in parts:
@@ -56,17 +71,15 @@ def augment_network(input_filename_x, input_filename_y, output_filename,
     # Add code to be augmented
     txt2llm = template_txt.format(x.strip(), y.strip())
     # Generate augmented code
-    code_from_llm = generate_augmented_code(txt2llm, augment_idx, apply_quality_control,
+    code_from_llm = llm_utils.generate_augmented_code(txt2llm, augment_idx, apply_quality_control,
                                             top_p, llm_model, temperature)
     
     if not code_from_llm:
         code_from_llm = txt2llm
     
-    # Insert note if present
-    temp_txt = parts_x[augment_idx]
-    note_txt = extract_note(temp_txt)
-    # Update the part with augmented code
-    parts_x[augment_idx] = f"\n{note_txt}{code_from_llm}\n"
+    # The split array also contains the fixed prefix at index zero.
+    note_txt = llm_utils.extract_note(x)
+    parts_x[augment_idx + 1] = f"\n{note_txt}{code_from_llm}\n"
     # Prepare and write the augmented code to output file
     write_augmented_code(output_filename, parts_x, parts_y)
     box_print(f"Python code saved to {os.path.basename(output_filename)}", print_bbox_len=120, new_line_end=False)
@@ -74,24 +87,28 @@ def augment_network(input_filename_x, input_filename_y, output_filename,
 
 
 def write_augmented_code(output_filename, parts_x, parts_y):
-    """
-    Writes the augmented code to the output file.
+    """Write the child module, including any prompt history from parent Y.
 
     Parameters
     ----------
-    output_filename : os.PathLike
-        _description_
-    parts_x : _type_
-        _description_
-    parts_y : _type_
-        _description_
-    """    
+    output_filename : str or os.PathLike
+        Destination file to create or overwrite.
+    parts_x : list of str
+        Fixed prefix followed by the child's options, including the replacement.
+        The writer rejoins them with ``# --OPTION--`` markers.
+    parts_y : list of str
+        Second parent's split source. Only text before the ``# --PROMPT LOG--``
+        marker in its prefix contributes to the child's history.
 
-    try:
-        prompt_log_cross = parts_y[0].split("# --PROMPT LOG--\n")[0]
-        prompt_log_cross = f"\n# {'='*10} Start: GeneCrossed\n{prompt_log_cross.strip()}\n# {'='*10} End:\n"
-    except IndexError:
-        prompt_log_cross = ""
+    Returns
+    -------
+    None
+        Writes the assembled source to the destination.
+    """
+    history, marker, _ = parts_y[0].partition("# --PROMPT LOG--\n")
+    prompt_log_cross = ""
+    if marker and history.strip():
+        prompt_log_cross = f"\n# {'='*10} Start: GeneCrossed\n{history.strip()}\n# {'='*10} End:\n"
 
     python_network_txt = prompt_log_cross + '# --OPTION--'.join(parts_x)
 
@@ -110,7 +127,7 @@ if __name__ == "__main__":
     parser.add_argument('--llm_model', type=str, default=False, help='LLM Model Name')
     parser.add_argument('--top_p', type=float, default=0.15, help='Top P value for text generation')
     parser.add_argument('--temperature', type=float, default=0.1, help='Temperature value for text generation')
-    parser.add_argument('--apply_quality_control', type=str2bool, default=False, help='Use LLM QC')
+    parser.add_argument('--apply_quality_control', type=llm_utils.str2bool, default=False, help='Use LLM QC')
 
     # Parse the arguments
     args = parser.parse_args()

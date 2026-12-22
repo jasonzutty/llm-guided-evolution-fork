@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 # CONSTANTS - Configure your backtest parameters here
 # ============================================================================
 
-# Data files (7 days of Bitcoin data)
+# Configure the backtest input files relative to this experiment.
 DATA_FILES = [
     'data/btcusdt_20200201.npz',
 ]
@@ -299,7 +299,7 @@ def main():
     
     logger.info(f"Detailed statistics saved to: {stats_filename}")
     
-    # Save fitness score in simplified format (for genetic algorithm)
+    # Keep a copy of the scalar score with the per-run statistics.
     fitness_filename = pj(save_dir, f'{gene_id}_fitness.txt')
     with open(fitness_filename, 'w') as f:
         f.write(f"{fitness:.8f}")
@@ -312,17 +312,7 @@ def main():
 
     results_text = f"{fitness:.8f}"
 
-    """
-    This line formats the results into comma-separated string
-    fp_count: Number of false positives.
-    fn_count: Number of false negatives.
-    """
-
-    # Define Output Filename
-    """
-    Defines an Output Filename
-    gene_id is a unique identifier for the experiment or model.
-    """
+    # This standalone evaluator writes one scalar to a text file.
     filename = os.path.abspath(f'results/{gene_id}_results.txt')
     
     dir_path = os.path.dirname(filename)

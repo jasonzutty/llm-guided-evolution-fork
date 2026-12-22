@@ -1,28 +1,21 @@
+"""Check frozen Titanic fixtures and live creation, mutation and crossover.
+
+See tests/Testing.md for explicit evaluation and live inference options.
 """
-LLMGE Individual Evaluation Tests
-
-Tests eval.py on 12 frozen individuals from a real LLMGE run.
-Each individual is evaluated and checked for valid output.
-
-No LLM server needed — just evaluates pre-generated models.
-
-Run:
-    uv run pytest tests/test_individuals.py -v
-"""
-import os
 import ast
+import os
+from pathlib import Path
 import subprocess
+import sys
+
 import pytest
+
+from tests.titanic_checks import evaluate_variant
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOTA = os.path.join(ROOT, 'sota', 'Titanic')
-EVAL_SCRIPT = os.path.join(SOTA, 'eval.py')
 CROSSOVER_SCRIPT = os.path.join(ROOT, 'src', 'llm_crossover.py')
 INDIVIDUALS_DIR = os.path.join(os.path.dirname(__file__), 'fixtures', 'individuals')
-RESULTS_DIR = os.path.join(SOTA, 'test_results')
-
-# Total samples in the validation set (used for upper bound check)
-MAX_SAMPLES = 179  # based on processed_train.csv 80/20 split
 
 # Individuals that should pass eval.py
 VALID_INDIVIDUALS = [
@@ -75,63 +68,26 @@ def test_individual_is_valid_python(gene_id):
 
 # ── 2. Valid individuals evaluate and produce valid results ────────────────
 
+@pytest.mark.evaluation
 @pytest.mark.parametrize('gene_id', VALID_INDIVIDUALS)
-def test_individual_evaluates(gene_id):
-    """eval.py runs on the individual and produces bounded FP,FN."""
-    model_name = f'model_{gene_id}'
-
-    result = subprocess.run(
-        ['uv', 'run', 'python', EVAL_SCRIPT,
-         '--model', model_name,
-         '--variant_dir', INDIVIDUALS_DIR],
-        cwd=ROOT, capture_output=True, text=True, timeout=10000 # need to find more exact timeout value for different datasets this is going to be run on
-    )
-
-    assert 'job done' in result.stdout.lower(), \
-        f"{gene_id}: 'job done' not in output"
-
-    # Check results file was written
-    results_file = os.path.join(RESULTS_DIR, f'{gene_id}_results.csv')
-    assert os.path.isfile(results_file), \
-        f"{gene_id}: results file not created"
-
-    # Validate format and bounds
-    with open(results_file) as f:
-        lines = f.readlines()
-    # Skip header line and parse data line
-    content = lines[-1].strip() 
-    parts = content.split(',')
-    assert len(parts) == 2, f"{gene_id}: expected 'FP,FN', got '{content}'"
-
-    fp, fn = float(parts[0].strip()), float(parts[1].strip())
-    assert 0 <= fp <= MAX_SAMPLES, f"{gene_id}: FP={fp} out of bounds [0, {MAX_SAMPLES}]"
-    assert 0 <= fn <= MAX_SAMPLES, f"{gene_id}: FN={fn} out of bounds [0, {MAX_SAMPLES}]"
+def test_individual_evaluates(gene_id, tmp_path):
+    """The evaluator must produce a fresh, bounded score for this individual."""
+    evaluate_variant(Path(INDIVIDUALS_DIR) / f"model_{gene_id}.py", tmp_path)
 
 
-# ── 3. Known-bad individuals should fail eval.py ──────────────────────────
-
-@pytest.mark.parametrize('gene_id', INVALID_INDIVIDUALS.keys())
-def test_invalid_individual_fails_eval(gene_id):
-    """eval.py should fail on known-bad individuals with the expected error."""
-    model_name = f'model_{gene_id}'
-    expected_error = INVALID_INDIVIDUALS[gene_id]
-
-    result = subprocess.run(
-        ['uv', 'run', 'python', EVAL_SCRIPT,
-         '--model', model_name,
-         '--variant_dir', INDIVIDUALS_DIR],
-        cwd=ROOT, capture_output=True, text=True, timeout=10000
-    )
-
-    assert result.returncode != 0, \
-        f"{gene_id}: expected failure but eval.py succeeded"
-    assert expected_error in result.stderr, \
-        f"{gene_id}: expected '{expected_error}' in stderr, got:\n{result.stderr[-500:]}"
+@pytest.mark.evaluation
+@pytest.mark.parametrize('gene_id', INVALID_INDIVIDUALS)
+def test_invalid_individual_fails_eval(gene_id, tmp_path):
+    """A known failure must originate from the model, not a missing dependency."""
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        evaluate_variant(Path(INDIVIDUALS_DIR) / f"model_{gene_id}.py", tmp_path)
+    assert INVALID_INDIVIDUALS[gene_id] in error.value.stderr, error.value.stderr[-500:]
 
 
 # ── 4. Mutation produces valid Python (needs LLM server) ──────────────────
 
 @pytest.mark.parametrize('gene_id', VALID_MUTATE)
+@pytest.mark.live
 def test_mutation_produces_valid_model(gene_id, tmp_path):
     """Mutate a frozen individual via llm_mutation.py, check output is valid."""
     prompt = os.path.join(ROOT, 'tests', 'operators', 'test_prompt_1.txt')
@@ -139,10 +95,10 @@ def test_mutation_produces_valid_model(gene_id, tmp_path):
         pytest.skip("test_prompt_1.txt not found")
 
     parent = os.path.join(INDIVIDUALS_DIR, f'model_{gene_id}.py')
-    child = str(tmp_path / f'mutated_{gene_id}.py')
+    child = str(tmp_path / f'model_mutated_{gene_id}.py')
 
     result = subprocess.run(
-        ['uv', 'run', 'python', 'src/llm_mutation.py',
+        [sys.executable, 'src/llm_mutation.py',
          parent, child, prompt,
          '--top_p', '0.1', '--temperature', '0.17',
          '--apply_quality_control', 'False'],
@@ -186,15 +142,16 @@ CROSSOVER_PAIRS = [
 
 
 @pytest.mark.parametrize('gene_id_x, gene_id_y', CROSSOVER_PAIRS)
-def test_crossover_function(gene_id_x, gene_id_y):
+@pytest.mark.live
+def test_crossover_function(gene_id_x, gene_id_y, tmp_path):
     """Cross two frozen individuals via llm_crossover.py, check output is valid."""
     input_filename_x = os.path.join(INDIVIDUALS_DIR, f'model_{gene_id_x}.py')
     input_filename_y = os.path.join(INDIVIDUALS_DIR, f'model_{gene_id_y}.py')
 
-    crossed_output = os.path.join(RESULTS_DIR, f'model_crossed_{gene_id_x}_{gene_id_y}.py')
+    crossed_output = os.path.join(tmp_path, f'model_crossed_{gene_id_x}_{gene_id_y}.py')
 
     result = subprocess.run(
-        ['uv', 'run', 'python', CROSSOVER_SCRIPT, input_filename_x, input_filename_y, crossed_output],
+        [sys.executable, CROSSOVER_SCRIPT, input_filename_x, input_filename_y, crossed_output],
         cwd=ROOT, capture_output=True, text=True, timeout=10000
     )
 
@@ -230,13 +187,14 @@ def test_crossover_function(gene_id_x, gene_id_y):
 
 # ── 6. LLM creates a valid individual from seed (needs LLM server) ────────
 
+@pytest.mark.live
 def test_create_individual(tmp_path):
     """LLM mutation produces a valid model file from the seed."""
     prompt = os.path.join(ROOT, 'tests', 'operators', 'test_prompt_1.txt')
     output = str(tmp_path / "model_test.py")
 
     result = subprocess.run(
-        ['uv', 'run', 'python', 'src/llm_mutation.py',
+        [sys.executable, 'src/llm_mutation.py',
          f'{SOTA}/model.py', output, prompt,
          '--top_p', '0.1', '--temperature', '0.17',
          '--apply_quality_control', 'False'],

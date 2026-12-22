@@ -1,45 +1,38 @@
-Island Migration
-================
+Run islands and migration
+=========================
 
-Overview
---------
+An island evolves a population with a model identifier and prompt group.
+The controller in ``src/islands_wrapper.py`` launches runs, waits for jobs
+and coordinates migration using a fully connected topology.
 
-Island Migration is a wrapper for the LLM-Guided Evolution (LLM-GE) framework, designed to enhance the performance of evolution using island-based migration strategies. It creates multiple islands, each of which runs LLM-GE with its own LLM and population of individuals, and handles the migration of individuals between these islands.
+Choose the experiments
+----------------------
 
-The codebase is structured to allow for easy integration of different LLMs and configurations, enabling users to experiment with various evolutionary strategies and LLMs.
+The wrapper takes a positional ``checkpoints`` directory. It accepts
+comma-separated ``--llms`` and ``--prompt_groups``. Equal-length lists
+are paired by position. A single item is reused across the other list.
+Unequal lists with multiple entries produce all combinations, model first.
+``--num_islands`` takes the first N pairs and rejects N above the list size.
 
-At the same time, any original functionality of LLM-GE is preserved, allowing users to run the framework as they would normally.
+The generated Titanic controller requests one island with ``llama3``
+and three prompt groups, so only ``titanic/focused`` is selected. A
+single island cannot exchange candidates with another island. A model
+identifier alone does not switch the weights loaded by a shared server.
 
-Getting Started
----------------
+Review before submission
+------------------------
 
-To get started with Island Migration, follow these steps:
+#. From the root, run ``uv run --locked python -m src.slurm`` to regenerate
+   the launchers. This overwrites local scripts without submitting jobs.
+#. Inspect ``run_job_outputs/launchers/island_controller.sbatch`` and
+   ``scripts/slurm/slurm_config.yaml``. Check the checkpoint directory,
+   prompt groups, shared paths and resource requests. See ``scripts/slurm/SETUP.md``.
+#. The server launcher normally submits the controller. Avoid starting
+   it twice. The underlying ``src.run_improved`` runner takes a named
+   ``--checkpoints`` option and ``--global_path`` for shared state.
 
-1. **Clone the Repository**: Clone the Island Migration repository from GitHub.
-
-    ``git clone https://github.com/jasonzutty/llm-guided-evolution-fork``
-
-2. **Install uv**: Instructions for installing ``uv`` can be found in the `uv documentation <https://github.com/astral-sh/uv>`_.
-
-3. **Initialize the virtual environment**: Simply run ``uv venv``.
-
-    ``uv venv``
-
-4. **Sync Dependencies**: Sync the necessary dependencies using the ``uv sync`` command.
-
-    ``uv sync``
-
-5. **Symlink configs**: Symlink the right config file to constants.
-
-    ``ln -sf constants_island_migration.py src/cfg/constants.py``
-
-6. **Run the pipeline**, run slurm to set shell scripts and then run the pipeline.
-    ``uv run slurm.py``
-    ``sbatch server.sh -N`` (number of eras: generations * 5)
-
-
-
-.. toctree::
-   :maxdepth: 2
-   :caption: Contents:
-
+The controller stores per-island checkpoints under the supplied directory
+and shared state in ``global_data``. Use a fresh directory for a new
+experiment. With the Titanic defaults, ``num_generations`` and
+``migration_gen`` are both five, giving one five-generation interval.
+Setting ``migration_gen`` to zero disables the migration step.

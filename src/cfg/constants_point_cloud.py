@@ -11,7 +11,7 @@ EVAL_NO_PROGRESS_TIMEOUT_SECONDS = int(os.getenv("LLMGE_EVAL_NO_PROGRESS_TIMEOUT
 
 SLURM_CONFIG_DIR = os.getenv(
 	"LLMGE_SLURM_CONFIG_DIR",
-	os.path.join(ROOT_DIR, "slurm-config"),
+	os.path.join(ROOT_DIR, "scripts", "slurm"),
 )
 CLUSTER = os.getenv("LLMGE_CLUSTER", "ice-hammer")
 PORT = int(os.getenv("LLMGE_PORT", "8137"))
@@ -30,9 +30,8 @@ CLUSTER = "ice-hammer"
 LLM_MODEL = 'llama3.3'
 LLM_MAX_NEW_TOKENS = int(os.getenv("LLM_MAX_NEW_TOKENS", "1648"))
 ENVIRONMENT_DIR = os.path.join(ROOT_DIR, ".venv")
-SLURM_CONFIG_DIR = os.path.join(ROOT_DIR, "slurm-config/")
 LOCAL_LLM = True
-HOSTNAME_DIR = os.path.join(ROOT_DIR, "hostname.log")
+HOSTNAME_DIR = os.path.join(ROOT_DIR, "run_job_outputs", "hostname.log")
 
 SLURM_MIXT_INPUT_X = SEED_NETWORK
 SLURM_MIXT_INPUT_Y = os.path.join(SOTA_ROOT, "models/Menghao/model_x.py")
