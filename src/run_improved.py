@@ -615,7 +615,9 @@ def check_and_update_fitness(population, timeout=EVAL_NO_PROGRESS_TIMEOUT_SECOND
     ----------
     population : sequence of DEAP individuals
         Candidates to update in place. Each holds a gene ID at index zero.
-        A placeholder fitness marks candidates awaiting a result.
+        Individuals with a valid score keep it. Only unscored individuals
+        receive the pending placeholder. A completed result for the same
+        gene ID can be reused from the current run's history.
     timeout : float, optional
         Seconds to wait from evaluation submission, or from the initial job
         start if evaluation has yet to begin. Defaults to
@@ -636,55 +638,58 @@ def check_and_update_fitness(population, timeout=EVAL_NO_PROGRESS_TIMEOUT_SECOND
         box_print(f"Checking Model Runs: {count}", print_bbox_len=60, new_line_end=False)
         all_done = True
         for ind in population:
+            # DEAP treats even the pending sentinel as a valid tuple.
+            if not ind.fitness.valid:
+                ind.fitness.values = PLACEHOLDER_FITNESS
+            if ind.fitness.values != PLACEHOLDER_FITNESS:
+                continue
+
             gene_id = ind[0]
-            # check if failed job
             if gene_id not in GLOBAL_DATA:
-                GLOBAL_DATA[gene_id] = {'sub_flag':False, 'job_id':'None', 'status':'completed', 
-                                        'fitness':INVALID_FITNESS_MAX, 'start_time':time.time()}
-            
-            if GLOBAL_DATA[gene_id]['sub_flag']==False:
-                ind.fitness.values = INVALID_FITNESS_MAX # Max error
-                GLOBAL_DATA[gene_id]['status'] == "completed"      
-            if ind.fitness.values == PLACEHOLDER_FITNESS:  # If fitness not assigned
-                # Submit evaluation only once the generated module exists.
-                if GLOBAL_DATA[gene_id]['status'] == 'subbed file':
-                    check4model2run(gene_id) 
-                if GLOBAL_DATA[gene_id]['status'] == 'running eval':
-                    print(f'Checking the Results for Gene: {gene_id}')
-                    no_error_flag = check4results(gene_id) # here we look for the results file for gene_id
-                    if no_error_flag == False:
-                        print(f"LLM Failed for Gene: {gene_id}")
-                        ind.fitness.values = INVALID_FITNESS_MAX 
-                        GLOBAL_DATA[gene_id]['status'] = 'completed'
-                
-                
-                if GLOBAL_DATA[gene_id]['status'] == "completed":
-                    # Process results and assign fitness
-                    fitness_tuple = GLOBAL_DATA[gene_id]['fitness']
-                    ind.fitness.values = fitness_tuple
-                elif time.time() - GLOBAL_DATA[gene_id].get('eval_start_time', GLOBAL_DATA[gene_id]['start_time']) > timeout:
-                    print(f"Timeout for gene ID {gene_id} after {timeout} seconds without evaluation result")
-                    cancel_eval_job(gene_id, f"no evaluation result for {timeout} seconds")
-                    ind.fitness.values = INVALID_FITNESS_MAX 
-                    GLOBAL_DATA[gene_id]['fitness'] = INVALID_FITNESS_MAX
-                    GLOBAL_DATA[gene_id]['status'] = 'FAILED: TIMEOUT'
+                previous = GLOBAL_DATA_HIST.get(gene_id)
+                if previous and previous["status"] == "completed" and previous.get("fitness") is not None:
+                    GLOBAL_DATA[gene_id] = previous.copy()
                 else:
-                    if 'results_job' not in GLOBAL_DATA[gene_id].keys():
-                        ind.fitness.values = INVALID_FITNESS_MAX # Max error
-                        print(f'\t☠ No Placeholder Fitness for: {gene_id}')
-                        GLOBAL_DATA[gene_id]['status'] == "completed"
-                    else:
-                        print(f"\t‣ Still Waiting On: Gene: {gene_id}", flush=True)
-                        print_job_info(GLOBAL_DATA[gene_id])
-                        all_done = False  # Some jobs are still running
+                    ind.fitness.values = INVALID_FITNESS_MAX
+                    continue
+
+            job = GLOBAL_DATA[gene_id]
+            if not job["sub_flag"]:
+                job.update(status="completed", fitness=INVALID_FITNESS_MAX)
+            if job["status"] == "subbed file":
+                check4model2run(gene_id)
+            if job["status"] == "running eval":
+                check4results(gene_id)
+
+            if job["status"] == "completed":
+                ind.fitness.values = job["fitness"]
+            elif time.time() - job.get("eval_start_time", job["start_time"]) > timeout:
+                print(f"Timeout for gene ID {gene_id} after {timeout} seconds without evaluation result")
+                cancel_eval_job(gene_id, f"no evaluation result for {timeout} seconds")
+                ind.fitness.values = INVALID_FITNESS_MAX
+                job.update(status="FAILED: TIMEOUT", fitness=INVALID_FITNESS_MAX)
+            elif "results_job" not in job:
+                ind.fitness.values = INVALID_FITNESS_MAX
+                job.update(status="completed", fitness=INVALID_FITNESS_MAX)
+            else:
+                print(f"Still waiting on gene {gene_id}", flush=True)
+                print_job_info(job)
+                all_done = False
         if all_done:
-            box_print("Evalutated All Genes", print_bbox_len=60)
+            box_print("Evaluated All Genes", print_bbox_len=60)
             break  # All jobs are done or timed out
             
         print('Delayed...', flush=True)
         time.sleep(loop_delay)  # Wait some time before checking again
         count+=1
         
+def _set_gene_id(ind, gene_id):
+    """Invalidate only the copy whose gene ID actually changes."""
+    if ind[0] != gene_id:
+        ind[0] = gene_id
+        del ind.fitness.values
+
+
 def update_individual(ind, new_gene_id, old_gene_id=None, process_success=True, process_type='Mutation'):
     """Choose the child's ID on success or restore the parent's ID on failure.
 
@@ -695,8 +700,8 @@ def update_individual(ind, new_gene_id, old_gene_id=None, process_success=True, 
     new_gene_id : str
         Child ID. Failure removes its entry from ``GLOBAL_DATA``.
     old_gene_id : str, optional
-        Parent ID to restore on failure. Success removes its entry from
-        ``GLOBAL_DATA`` if present.
+        Parent ID to restore on failure. Its evaluation remains available
+        to other copies of the parent.
     process_success : bool, optional
         Whether the operation succeeded. Defaults to True.
     process_type : str, optional
@@ -706,55 +711,53 @@ def update_individual(ind, new_gene_id, old_gene_id=None, process_success=True, 
     Returns
     -------
     DEAP individual
-        A fresh individual with the selected ID and no restored fitness.
-        Failure without a parent ID returns the original individual.
+        The input individual, updated in place. A changed ID clears its
+        fitness until the runner retrieves or evaluates the selected gene.
+        Failure without a parent ID leaves the individual unchanged.
     """
     operation = 'Mutated' if process_type == 'Mutation' else 'Mated'
 
     if process_success:
-        ind[0] = new_gene_id
-        ind = creator.Individual([new_gene_id])
-        if old_gene_id is not None and old_gene_id in GLOBAL_DATA.keys():
-            del GLOBAL_DATA[old_gene_id]
+        _set_gene_id(ind, new_gene_id)
         print(f'\t☑ {operation}: {new_gene_id}')
     else:
         print(f'\t☠ Failed {operation}: {new_gene_id}')
-        if new_gene_id in GLOBAL_DATA.keys():
-            del GLOBAL_DATA[new_gene_id]
+        GLOBAL_DATA.pop(new_gene_id, None)
         if old_gene_id is not None:
-            ind[0] = old_gene_id
-            ind = creator.Individual([old_gene_id])
+            _set_gene_id(ind, old_gene_id)
 
     return ind
 
-def delayed_mate_check(offspring):
-    if DELAYED_CHECK is True:
-        for individual in offspring:
-            k = individual[0]
-            if k in GLOBAL_DATA and GLOBAL_DATA[k]["status"] == "DELAYED_CHECK":
-                GLOBAL_DATA[k]["status"]="subbed file"
-                successful_sub_flag = GLOBAL_DATA[k]["sub_flag"]
-                new_gene_id, job_id = k, GLOBAL_DATA[k]["job_id"]
-                print(f'Delayed Mating Check: {new_gene_id}, LLM Job ID: {job_id}')
-                print(f'\t‣ Checking for Crossover Job Completion: {job_id} for {new_gene_id}')
-                job_done = check4job_completion(job_id, extension="evolution/")
 
-                if job_done:
-                    print(f'\t‣ Model Files for {new_gene_id} are Loaded', flush=True) 
-                else: 
-                    print(f'\t‣ Error Loading Model Files for {new_gene_id}!!', flush=True)
-
-                failed_process = not (successful_sub_flag and job_done)
-                if failed_process:
-                    new_gene_id = LINKED_GENES[k]
-                    old_gene_id = k
-                else:
-                    new_gene_id = k
-                    old_gene_id = LINKED_GENES[k]
-                individual = update_individual(individual, new_gene_id, old_gene_id=old_gene_id, 
-                                               process_success=not failed_process, process_type='Mating')
-
+def _finish_variation(offspring, process_type):
+    """Resolve each provisional child against its own parent."""
+    if DELAYED_CHECK:
+        for ind in offspring:
+            child_id = ind[0]
+            job = GLOBAL_DATA.get(child_id)
+            if job and job["status"] == "DELAYED_CHECK":
+                success = job["sub_flag"] and check4job_completion(job["job_id"], extension="evolution/")
+                if success:
+                    job["status"] = "subbed file"
+                update_individual(ind, child_id, LINKED_GENES[child_id], success, process_type)
     return offspring
+
+
+def delayed_mate_check(offspring):
+    """Resolve pending crossover jobs and restore parents for failed children.
+
+    Parameters
+    ----------
+    offspring : list of DEAP individuals
+        Candidates whose provisional child IDs identify crossover jobs.
+
+    Returns
+    -------
+    list
+        The same list with each candidate updated in place.
+    """
+    return _finish_variation(offspring, "Mating")
+
 
 def delayed_creation_check(offspring):
     if DELAYED_CHECK is True:
@@ -772,44 +775,40 @@ def delayed_creation_check(offspring):
     return offspring
 
 def delayed_mutate_check(offspring):
-    """
-    Iterates through list of offspring and checks status of running mutation jobs.
-    
+    """Resolve pending mutation jobs and restore parents for failed children.
+
     Parameters
     ----------
-    offspring: list
-        List of offspring
-    
+    offspring : list of DEAP individuals
+        Candidates whose provisional child IDs identify mutation jobs.
+
     Returns
     -------
-    offspring: list
-        Updated list of offspring
+    list
+        The same list with each candidate updated in place.
     """
-    if DELAYED_CHECK is True:
-        for individual in offspring:
-            k = individual[0]
-            if k in GLOBAL_DATA and GLOBAL_DATA[k]["status"] == "DELAYED_CHECK":
-                GLOBAL_DATA[k]["status"]="subbed file"
-                successful_sub_flag = GLOBAL_DATA[k]["sub_flag"]
-                if successful_sub_flag:
-                    new_gene_id = k
-                    job_id = GLOBAL_DATA[k]["job_id"]
-                    print(f'Delayed Mutation Check: {new_gene_id}, LLM Job ID: {job_id}', flush=True)
-                    print(f'\t‣ Checking for Creation Job Completion: {job_id} for {new_gene_id}')
-                    job_done = check4job_completion(job_id, extension="evolution/")
-                    if job_done:
-                        print(f'\t‣ Model Files for {new_gene_id} are Loaded') 
-                    else: 
-                        print(f'\t☠ Error Loading Model Files for {new_gene_id}')
+    return _finish_variation(offspring, "Mutation")
 
-                    failed_process = not (successful_sub_flag and job_done)
-                    old_gene_id = LINKED_GENES[k]
-                    individual = update_individual(individual, new_gene_id, old_gene_id=old_gene_id,
-                                                   process_success=not failed_process, process_type='Mutation')
-                  
-    return offspring
 
 def customCrossover(ind1, ind2, llm_model):
+    """Generate one child per parent and update both selected copies in place.
+
+    Parameters
+    ----------
+    ind1 : DEAP individual
+        First parent copy, which supplies the first child's fixed prefix.
+    ind2 : DEAP individual
+        Second parent copy, which supplies the second child's fixed prefix.
+    llm_model : str
+        Model identifier passed to both crossover jobs.
+
+    Returns
+    -------
+    tuple of DEAP individuals
+        The two input copies. Each changed gene ID invalidates only that
+        copy's fitness. With delayed checks, child IDs remain provisional
+        until ``delayed_mate_check`` resolves the jobs.
+    """
     def combine_elements(ind1, ind2, llm_model, temp_min=0.05, temp_max=0.1):
         """
         Combine elements of two individuals to create a new individual.
@@ -866,12 +865,9 @@ def customCrossover(ind1, ind2, llm_model):
     if DELAYED_CHECK:
         LINKED_GENES[new_gene_id1] = ind1[0]
         LINKED_GENES[new_gene_id2] = ind2[0]
-        ind1[0] = new_gene_id1
-        ind2[0] = new_gene_id2
-        
-        offspring1 = creator.Individual([new_gene_id1])
-        offspring2 = creator.Individual([new_gene_id2])
-        return offspring1, offspring2
+        _set_gene_id(ind1, new_gene_id1)
+        _set_gene_id(ind2, new_gene_id2)
+        return ind1, ind2
 
     offspring1 = update_individual(ind1, new_gene_id1, old_gene_id=ind1[0], 
                                    process_success=(not failed_process1), process_type='Mating')
@@ -903,7 +899,7 @@ def customMutation(individual, llm_model, indpb, temp_min=0.02, temp_max=0.35):
     Returns
     -------
     DEAP individual
-        Child on success or a fresh individual with the parent ID on failure.
+        The input individual with the child ID on success or parent ID on failure.
         With delayed checks, the child ID is provisional until verification.
     """
     print('customMutation, llm_model:', llm_model)
@@ -931,8 +927,7 @@ def customMutation(individual, llm_model, indpb, temp_min=0.02, temp_max=0.35):
     if DELAYED_CHECK:
         LINKED_GENES[new_gene_id] = individual[0]
         GLOBAL_DATA[new_gene_id]['status'] = 'DELAYED_CHECK'
-        individual[0] = new_gene_id
-        individual = creator.Individual([new_gene_id])
+        _set_gene_id(individual, new_gene_id)
         return individual
     
     if successful_sub_flag:
@@ -1140,10 +1135,7 @@ if __name__ == "__main__":
         delayed_creation_check(population)
         hof = tools.ParetoFront()
 
-    # Evaluate the entire population
-    for ind in population:
-        ind.fitness.values = PLACEHOLDER_FITNESS
-        
+    # A resumed population may already carry completed scores.
     check_and_update_fitness(population)
     # Evolution
     for gen in range(start_gen, num_generations if migration_gen == 0 else ((start_gen + migration_gen - 1) // migration_gen) * migration_gen + 1):
@@ -1169,8 +1161,6 @@ if __name__ == "__main__":
             start_gen = 0
             population = toolbox.population(n=start_population_size, llm_model=llm_model)
             delayed_creation_check(population)
-            for ind in population:
-                ind.fitness.values = PLACEHOLDER_FITNESS
             check_and_update_fitness(population)
             population = [ind for ind in population if ind.fitness.values != INVALID_FITNESS_MAX]
             box_print("CURRENT POPULATION SIZE:", len(population))
@@ -1194,15 +1184,13 @@ if __name__ == "__main__":
         
         # Clone the selected individuals
         offspring = list(map(toolbox.clone, offspring))
-        GLOBAL_DATA_HIST.update(GLOBAL_DATA.copy())
+        GLOBAL_DATA_HIST.update(GLOBAL_DATA)
 
         # Apply crossover on the offspring
         box_print("Mating", print_bbox_len=60, new_line_end=False)
         for child1, child2 in zip(offspring[::2], offspring[1::2]):
             if random.random() < crossover_probability:
-                child1, child2 = toolbox.mate(child1, child2, llm_model=llm_model)
-                del child1.fitness.values
-                del child2.fitness.values 
+                toolbox.mate(child1, child2, llm_model=llm_model)
                 
         box_print("Batch Checking Mated Genes", print_bbox_len=60, new_line_end=False)       
         offspring = delayed_mate_check(offspring)
@@ -1213,7 +1201,6 @@ if __name__ == "__main__":
         for mutant in offspring:
             if random.random() < mutation_probability:
                 toolbox.mutate(individual=mutant, llm_model=llm_model)
-                del mutant.fitness.values
                 
         box_print(f"GLOBAL_DATA_ANCESTRY", new_line_end=False)
         print_ancestry(GLOBAL_DATA_ANCESTRY)
@@ -1226,23 +1213,9 @@ if __name__ == "__main__":
         offspring.extend(elites)
         # After merging the offspring and the elites
         offspring = remove_duplicates(offspring)
-        elites_keys = [k[0] for k in elites]
-        # Bring back the elite history
-        for k in elites_keys:
-            if k in GLOBAL_DATA_HIST.keys():
-                GLOBAL_DATA[k] = GLOBAL_DATA_HIST[k]
-
-        # Completed entries can recover scores from GLOBAL_DATA during polling.
-        invalid_ind = [ind for ind in offspring if not ind.fitness.valid]
-        fitnesses = map(toolbox.evaluate, invalid_ind)
-
-        for ind in offspring:
-            # assign placeholder to all so I can check them all at once
-            ind.fitness.values = PLACEHOLDER_FITNESS 
-
-        GLOBAL_DATA_HIST.update(GLOBAL_DATA.copy())
+        # Unchanged copies and elites keep their scores across variation.
         check_and_update_fitness(offspring)
-        GLOBAL_DATA_HIST.update(GLOBAL_DATA.copy())
+        GLOBAL_DATA_HIST.update(GLOBAL_DATA)
         # Replace the old population with the offspring
         population[:] = offspring
         # Gather all the fitnesses in one list and print the stats

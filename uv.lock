@@ -831,6 +831,7 @@ operators = [
     { name = "requests" },
 ]
 test = [
+    { name = "deap" },
     { name = "flake8" },
     { name = "numpy" },
     { name = "pytest" },
@@ -890,6 +891,7 @@ operators = [
     { name = "requests" },
 ]
 test = [
+    { name = "deap", specifier = "==1.4.3" },
     { name = "flake8", specifier = ">=7.2.0" },
     { name = "numpy", specifier = ">=2.0.2" },
     { name = "pytest", specifier = ">=8.3.5" },

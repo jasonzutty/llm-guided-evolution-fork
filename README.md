@@ -11,7 +11,7 @@ The original work explored neural architecture search. Researchers have since us
 1. **Represent a solution.** Start with a seed or an initial population. Decide what can change and what every candidate must preserve.
 2. **Generate variation.** An LLM can propose a change to one parent (mutation) or combine ideas from two parents (crossover).
 3. **Evaluate candidates.** Measure each candidate on the same task. Multiple objectives let you study trade-offs, such as reducing one type of classification error at the expense of another.
-4. **Select and repeat.** Use the scores to choose survivors and parents for the next generation. Compare progress against the seed and track how much diversity remains.
+4. **Select and repeat.** Use the scores to choose survivors and parents for the next generation. Unchanged copies keep their scores even when another copy of the same parent mutates or crosses over. Compare progress against the seed and track how much diversity remains.
 
 In this repository, [Evolution of Thought](templates/EoT/EoT.txt) can also feed examples of earlier changes back into the LLM. The [runner](src/run_improved.py) pairs a segment from a high-ranking candidate with the corresponding seed segment to guide a later mutation.
 

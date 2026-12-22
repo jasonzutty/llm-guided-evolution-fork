@@ -63,6 +63,16 @@ for errors and completion and assigns invalid fitness on detected
 failure. A success message with a missing or malformed CSV can break
 result collection.
 
+Within a run, the runner reuses completed scores by gene ID. If selection
+chooses a parent twice, changing one copy clears only that copy's fitness.
+The unchanged copy keeps its score. A failed mutation or crossover restores
+the parent ID and reuses its completed score when available. A new child
+with no score still needs evaluation.
+
+Resume a checkpoint only with the same data, evaluator, objectives and
+seed settings. The runner does not check for changes to those settings
+or repair scores already lost in older checkpoints.
+
 4. Check prompts and execution
 ------------------------------
 

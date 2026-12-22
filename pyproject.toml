@@ -33,7 +33,7 @@ dependencies = [
 [dependency-groups]
 # --only-group skips the full experiment stack, including CUDA and model packages.
 operators = ["numpy>=2.0.2", "pyyaml", "requests"]
-test = [{include-group = "operators"}, "pytest>=8.3.5", "flake8>=7.2.0"]
+test = [{include-group = "operators"}, "deap==1.4.3", "pytest>=8.3.5", "flake8>=7.2.0"]
 docs = ["sphinx>=8.2.3", "furo>=2024.8.6", "deap==1.4.3", {include-group = "operators"}]
 dev = [{include-group = "test"}, {include-group = "docs"}]
 

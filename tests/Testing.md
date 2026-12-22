@@ -8,9 +8,11 @@ From the repository root with Python 3.12 and uv, run the same lint and test ent
 scripts/workflows/python_app.sh
 ```
 
-The initial sync can fetch locked packages. The `test` group includes pytest, flake8, NumPy, PyYAML and Requests with their dependencies. It skips the model, GPU, training and dataset packages. The script runs lint and tests with uv offline after installation. For just the tests, run `uv run --locked --only-group test python -m pytest -q`. Plain `pytest` in that environment runs the same default selection.
+The initial sync can fetch locked packages. The `test` group includes pytest, flake8, DEAP, NumPy, PyYAML and Requests with their dependencies. It skips the model, GPU, training and dataset packages. The script runs lint and tests with uv offline after installation. For just the tests, run `uv run --locked --only-group test python -m pytest -q`. Plain `pytest` in that environment runs the same default selection.
 
 The default suite checks migration examples, the frozen fixture inventory, operator behavior, result handling and PR workflow settings. It replaces model responses while exercising prompt construction, response extraction and variant assembly. It needs no API key, GPU, Titanic data, model download, server or scheduler. Deselected cases are listed below.
+
+The [fitness tests](operators/test_fitness.py) use DEAP individuals with simulated jobs. They check that unchanged clones retain their scores, new children are evaluated once, failed variation restores the correct parent, and saved scores survive a checkpoint reload.
 
 [conftest.py](conftest.py) blocks Python socket connections and DNS lookups unless live tests are enabled. It puts a failing `sbatch` command first on the test process's path unless Slurm is enabled. These checks catch accidental calls. Use an isolated environment for untrusted code.
 
