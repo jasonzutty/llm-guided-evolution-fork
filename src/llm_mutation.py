@@ -15,7 +15,20 @@ from src.utils.print_utils import box_print
 
 
 def validate_generated_chunk(code_from_llm):
-    """Check configured forbidden patterns, accepting the chunk when no list is defined."""
+    """Check a generated option against the configured forbidden patterns.
+
+    Parameters
+    ----------
+    code_from_llm : str
+        Generated source to search for forbidden substrings.
+
+    Returns
+    -------
+    bool
+        True if no pattern matches or no pattern list is configured.
+    str
+        Reason for the first rejection, or an empty string on success.
+    """
     try:
         for pattern, reason in FORBIDDEN_PATTERNS:
             if pattern in code_from_llm:
@@ -26,10 +39,41 @@ def validate_generated_chunk(code_from_llm):
 
 def augment_network(input_filename='network.py', output_filename='network_x.py', template_txt=None,
                     top_p=0.15, llm_model=LLM_DEEPSEEK, temperature=0.1, apply_quality_control=False):
-    """Choose a segment after the prefix, fill the prompt file and write a variant.
+    """Replace one randomly selected option while preserving the fixed prefix.
 
     A nonempty response that fails chunk validation falls back to the
-    parent segment. An empty response currently falls back to the prompt.
+    parent option. An empty response currently falls back to the prompt.
+
+    Parameters
+    ----------
+    input_filename : str or os.PathLike, optional
+        Parent module with at least one ``# --OPTION--`` marker.
+        Defaults to ``network.py``.
+    output_filename : str or os.PathLike, optional
+        Variant to create or overwrite. Defaults to ``network_x.py``.
+    template_txt : str or os.PathLike
+        Path to the prompt file, absolute or relative to ``ROOT_DIR``.
+        Supply a path even though the signature defaults to ``None``.
+        The first literal ``{}`` receives the selected code.
+    top_p : float, optional
+        Cumulative probability cutoff for nucleus sampling. Defaults to 0.15.
+    llm_model : str, optional
+        Model identifier used to select the generation client. Defaults to ``LLM_DEEPSEEK``.
+    temperature : float, optional
+        Sampling temperature passed to the client. Defaults to 0.1.
+    apply_quality_control : bool, optional
+        Request the experimental check against the corresponding seed option.
+        Disabled by default.
+
+    Returns
+    -------
+    None
+        Creates missing parent directories and writes the variant.
+
+    Raises
+    ------
+    ValueError
+        If the parent has no editable option or the template lacks ``{}``.
     """
     print(f'Loading {input_filename} code')
     print('Using')

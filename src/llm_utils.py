@@ -71,7 +71,32 @@ def get_llm_code_generator(llm_model):
     return llm_code_generator, qc_func
 
 def generate_augmented_code(txt2llm, augment_idx, apply_quality_control, top_p, llm_model, temperature):
-    """Generate a code segment through the configured backend, optionally applying quality control."""
+    """Request a replacement option from the configured generation backend.
+
+    Parameters
+    ----------
+    txt2llm : str
+        Completed prompt containing the option or paired parent options.
+    augment_idx : int
+        Zero-based option index for seed lookup during quality control.
+        The fixed prefix is excluded from this count.
+    apply_quality_control : bool
+        Request the experimental comparison with the matching seed option.
+        This path requires a backend that can return a generator.
+    top_p : float
+        Cumulative probability cutoff for nucleus sampling.
+    llm_model : str
+        Model identifier passed to :func:`get_llm_code_generator`.
+    temperature : float
+        Sampling temperature passed to the generation client.
+
+    Returns
+    -------
+    str
+        Code extracted from the first fenced block, or ``"ERROR"`` on
+        extraction failure. The current quality-control path returns the
+        seed option if it completes.
+    """
     print("LLM being used: ", llm_model)
     box_print("PROMPT TO LLM", print_bbox_len=60, new_line_end=False)
     print(txt2llm, flush=True)
@@ -122,7 +147,19 @@ def extract_note(txt):
     return ''
 
 def split_file(filename):
-    """Return the prefix followed by each editable segment, without the delimiters."""
+    """Split a source file at each literal ``# --OPTION--`` marker.
+
+    Parameters
+    ----------
+    filename : str or os.PathLike
+        Path to the source file.
+
+    Returns
+    -------
+    list of str
+        Fixed prefix followed by editable options, with delimiters removed.
+        A file with no markers produces a single element containing the file.
+    """
     with open(filename, 'r') as file:
         content = file.read()
 
@@ -524,7 +561,18 @@ def submit_gemma3(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1,
         return output_txt, generate_text
     
 def get_llm_server_hostname():
-    """Read the server hostname recorded by the launcher on shared storage."""
+    """Read the hostname recorded by the launcher on shared storage.
+
+    Returns
+    -------
+    str
+        First line of the file at ``HOSTNAME_DIR`` with whitespace stripped.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the launcher has yet to create the hostname file.
+    """
     hostname = None
     hostname_file_path = HOSTNAME_DIR 
     with open(hostname_file_path, 'r') as f:
@@ -532,7 +580,36 @@ def get_llm_server_hostname():
     return hostname
 
 def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False):
-    """Send generation to the hostname file and configured port, overriding server_url."""
+    """Request generation from the local service on the configured port.
+
+    Parameters
+    ----------
+    prompt : str
+        Text to send to the generation endpoint.
+    max_new_tokens : int, optional
+        Maximum number of new tokens requested. Defaults to 850.
+    temperature : float, optional
+        Sampling temperature. Defaults to 0.2.
+    top_p : float, optional
+        Cumulative probability cutoff for nucleus sampling. Defaults to 0.15.
+    server_url : str, optional
+        Overwritten with the recorded hostname, ``PORT`` and the
+        ``/generate`` path, even when a URL is supplied.
+    return_gen : bool, optional
+        Leave False for text generation. The local client has no generator
+        object to return when this flag is True.
+
+    Returns
+    -------
+    str or None
+        Generated text on success, or ``"No output received."`` if the field
+        is absent. A request error or a status other than 200 returns None.
+
+    Raises
+    ------
+    NameError
+        If ``return_gen=True`` reaches the undefined ``generate_text`` reference.
+    """
     if server_url is None:
         server_url = f"http://{os.getenv('SERVER_HOSTNAME', 'localhost')}:{PORT}/generate"
     payload = {
@@ -569,7 +646,36 @@ def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15
         return None
 
 def submit_deepseek_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False):
-    """Use the explicit URL or the recorded hostname on the legacy port 8000."""
+    """Request generation from a DeepSeek-compatible local endpoint.
+
+    Parameters
+    ----------
+    prompt : str
+        Text to send to the generation endpoint.
+    max_new_tokens : int, optional
+        Maximum number of new tokens requested. Defaults to 850.
+    temperature : float, optional
+        Sampling temperature. Defaults to 0.2.
+    top_p : float, optional
+        Cumulative probability cutoff for nucleus sampling. Defaults to 0.15.
+    server_url : str, optional
+        Full endpoint URL. Defaults to ``/generate`` on the recorded
+        hostname at port 8000.
+    return_gen : bool, optional
+        Leave False for text generation. The local client has no generator
+        object to return when this flag is True.
+
+    Returns
+    -------
+    str or None
+        Generated text on success, or ``"No output received."`` if the field
+        is absent. A request error or a status other than 200 returns None.
+
+    Raises
+    ------
+    NameError
+        If ``return_gen=True`` reaches the undefined ``generate_text`` reference.
+    """
     if server_url is None:
         server_url = f"http://{get_llm_server_hostname()}:8000/generate"
     payload = {

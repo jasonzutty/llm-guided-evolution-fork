@@ -15,12 +15,39 @@ from src.utils.print_utils import box_print
 
 def augment_network(input_filename_x, input_filename_y, output_filename,
                     top_p=0.15, llm_model=LLM_QWEN, temperature=0.1, apply_quality_control=False):
-    """Prompt with paired parent segments and write a variant based on X.
+    """Generate a child by replacing one option in parent X.
 
-    Parents must each have at least one option. The search prefers a
-    differing pair and falls back to the last pair inspected. Generation
-    receives the zero-based option index. The output retains X's prefix
-    and replaces only the selected option, preserving its note.
+    Compare matching positions in random order, using the first differing
+    pair or the last pair inspected if all match. Preserve X's prefix and
+    the selected option's note. An empty response falls back to the prompt.
+
+    Parameters
+    ----------
+    input_filename_x : str or os.PathLike
+        Parent module that supplies the child's structure and unchanged options.
+    input_filename_y : str or os.PathLike
+        Second parent supplying the paired option and any prompt history.
+    output_filename : str or os.PathLike
+        Child module to create or overwrite in an existing directory.
+    top_p : float, optional
+        Cumulative probability cutoff for nucleus sampling. Defaults to 0.15.
+    llm_model : str, optional
+        Model identifier used to select the generation client. Defaults to ``LLM_QWEN``.
+    temperature : float, optional
+        Sampling temperature passed to the client. Defaults to 0.1.
+    apply_quality_control : bool, optional
+        Request the experimental check against the corresponding seed option.
+        Disabled by default.
+
+    Returns
+    -------
+    None
+        Writes the child to disk.
+
+    Raises
+    ------
+    ValueError
+        If either parent lacks a ``# --OPTION--`` marker.
     """
     # Split the input files
     parts_x = llm_utils.split_file(input_filename_x)
@@ -60,7 +87,24 @@ def augment_network(input_filename_x, input_filename_y, output_filename,
 
 
 def write_augmented_code(output_filename, parts_x, parts_y):
-    """Prepend Y's prompt history and join X's segments with option markers."""
+    """Write the child module, including any prompt history from parent Y.
+
+    Parameters
+    ----------
+    output_filename : str or os.PathLike
+        Destination file to create or overwrite.
+    parts_x : list of str
+        Fixed prefix followed by the child's options, including the replacement.
+        The writer rejoins them with ``# --OPTION--`` markers.
+    parts_y : list of str
+        Second parent's split source. Only text before the ``# --PROMPT LOG--``
+        marker in its prefix contributes to the child's history.
+
+    Returns
+    -------
+    None
+        Writes the assembled source to the destination.
+    """
     history, marker, _ = parts_y[0].partition("# --PROMPT LOG--\n")
     prompt_log_cross = ""
     if marker and history.strip():

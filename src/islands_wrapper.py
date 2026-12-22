@@ -51,7 +51,19 @@ def submit_run(tempFile, text):
     return job_id
     
 def check_contents_for_error(contents):
-    """Recognize island errors and the end-of-era marker, returning None while pending."""
+    """Check an island job's output for the end of an era or a failure.
+
+    Parameters
+    ----------
+    contents : str
+        Captured job output or the current contents of its Slurm log.
+
+    Returns
+    -------
+    bool or None
+        True for ``end of era``, False for a traceback or Slurm step error,
+        and None if neither appears. Errors take precedence.
+    """
     # Check for error indicators in the file
     if "traceback" in contents.lower() or "slurmstepd: error" in contents.lower():
         print("\t☠ Error Found in LLM Job Output.", flush=True)
@@ -63,10 +75,30 @@ def check_contents_for_error(contents):
         return None
 
 def check4job_completion(job_id, local_output=None, check_interval=60, timeout=3600*30):
-    """Check an island report for the end of an era or a job error.
+    """Check local output once or poll the island's Slurm report.
 
-    Return None for a missing job ID and false for an error or timeout.
-    Polling intervals and the timeout are in seconds.
+    Parameters
+    ----------
+    job_id : str or int
+        Identifier in ``Report_islands-<job_id>.out``. A missing or empty ID
+        returns None before checking local output.
+    local_output : str, optional
+        Captured output to inspect immediately. Omit it to poll the report.
+    check_interval : float, optional
+        Seconds between log checks. Defaults to 60.
+    timeout : float, optional
+        Maximum polling time in seconds. Defaults to 30 hours.
+
+    Returns
+    -------
+    bool or None
+        True at the end of an era, False on error or timeout, or None
+        if no job ID was supplied.
+
+    Raises
+    ------
+    Exception
+        If the supplied local output has no recognizable completion or error marker.
     """
     if not job_id:
         print("Checking for job completion: job_id is None")
@@ -208,7 +240,19 @@ def migrateIslands(topology, island_specs, checkpoints, gen):
 
 
 def get_generation(global_path):
-    """Return the highest global generation number, defaulting to one."""
+    """Find the most recent generation in the global checkpoint directory.
+
+    Parameters
+    ----------
+    global_path : str or os.PathLike
+        Directory to scan for ``global_gen_<number>.pkl`` files.
+
+    Returns
+    -------
+    int
+        Highest positive generation found, or 1 if the directory is missing
+        or contains no matching positive generation.
+    """
     if not os.path.isdir(global_path):
         return 1
 

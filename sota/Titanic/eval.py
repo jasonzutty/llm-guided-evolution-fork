@@ -43,7 +43,25 @@ def get_args(argv=None):
 
 
 def candidate_id(module_name):
-    """Reserve the seed score for the bare model module."""
+    """Map a model module name to its results identifier.
+
+    Parameters
+    ----------
+    module_name : str
+        Import name without the file extension, either ``model`` or ``model_<id>``.
+
+    Returns
+    -------
+    str
+        The reserved ID ``seed`` for ``model``, otherwise the complete suffix
+        after the first underscore.
+
+    Raises
+    ------
+    ValueError
+        If the name is malformed or the variant uses a case-insensitive
+        spelling of the reserved ID.
+    """
     if module_name == "model":
         return "seed"
     prefix, _, gene_id = module_name.partition("_")
@@ -53,7 +71,36 @@ def candidate_id(module_name):
 
 
 def evaluate(module_name, variant_dir, random_seed):
-    """Load one model and return validation errors in objective order."""
+    """Fit one Titanic model and count validation errors.
+
+    Run from the Titanic problem directory so that
+    ``data/processed_train.csv`` resolves correctly.
+
+    Parameters
+    ----------
+    module_name : str
+        Import name of the seed or variant module defining ``Model``.
+    variant_dir : str or os.PathLike
+        Directory containing variant modules. The seed loads from the
+        evaluator's directory regardless of this argument.
+    random_seed : int
+        Seed for Python and NumPy. The 20% validation split always uses
+        random state zero.
+
+    Returns
+    -------
+    fp_count : numpy.integer
+        Number of non-survivors predicted to survive.
+    fn_count : numpy.integer
+        Number of survivors predicted to die.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the requested module or processed training data is missing.
+    ImportError
+        If the imported module resolves to a different file.
+    """
     import pandas as pd
     import sklearn.metrics
     from sklearn.model_selection import train_test_split

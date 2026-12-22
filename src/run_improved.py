@@ -104,11 +104,41 @@ def update_ancestry(gene_id_child, gene_id_parent, ancestry, mutation_type=None,
     return ancestry
 
 def generate_template(PROB_EOT, GEN_COUNT, TOP_N_GENES, SOTA_ROOT, SEED_NETWORK, ROOT_DIR, llm_model):
-    """Return the mutation prompt and its source label.
+    """Prepare a mutation prompt and its ancestry label.
 
-    After generation zero, Evolution of Thought (EoT) can compare a top
-    candidate with the seed. Ordinary prompts use the selected template
-    group plus the shared rules. Both paths leave a slot for the code.
+    Ordinary prompts combine a template from ``PROMPT_GLOB`` with shared
+    rules. Evolution of Thought (EoT) compares an elite option with the
+    corresponding seed option. Both paths leave a slot for the code.
+
+    Parameters
+    ----------
+    PROB_EOT : float
+        Probability of using EoT after generation zero.
+    GEN_COUNT : int
+        Current generation. Values at or below zero force an ordinary prompt.
+    TOP_N_GENES : sequence or None
+        Elite individuals with gene IDs at index zero. Must be nonempty
+        when EoT is selected.
+    SOTA_ROOT : str or os.PathLike
+        Problem directory passed by the caller. Currently unused.
+    SEED_NETWORK : str or os.PathLike
+        Seed module to read for the EoT comparison.
+    ROOT_DIR : str or os.PathLike
+        Repository root used to resolve templates and relative rules paths.
+    llm_model : str
+        Model identifier passed by the launcher. Currently unused in prompt selection.
+
+    Returns
+    -------
+    template_txt : str
+        Prompt text with a literal ``{}`` for the selected option.
+    mute_type : str
+        Ancestry label derived from the template filename, or ``EoT``.
+
+    Raises
+    ------
+    FileNotFoundError
+        If no ordinary template matches or a required source file is missing.
     """
     if (PROB_EOT > np.random.uniform()) and (GEN_COUNT > 0):
         print("\t‣ EoT")
@@ -267,10 +297,25 @@ def wait_for_llm_server(timeout=3600, check_interval=10):
     return False
 
 def submit_bash(file_path, **kwargs):
-    """Return success, Slurm job ID and captured local output after submission.
+    """Wait for inference readiness, then write and run a generation script.
 
-    Local runs return output instead of a job ID. A failed server check
-    returns false with neither a job ID nor output.
+    Parameters
+    ----------
+    file_path : str or os.PathLike
+        Script path including a directory. Missing directories are created.
+    **kwargs
+        Arguments forwarded to :func:`write_bash_script`, including
+        ``llm_model``, ``job_name`` and the parent and child paths.
+
+    Returns
+    -------
+    successful_sub_flag : bool
+        True when the local command or Slurm submission exits successfully.
+        A failed readiness check returns ``(False, None, None)``.
+    job_id : str or None
+        Slurm job ID on successful submission, otherwise None.
+    local_output : str or None
+        Stripped standard output on local success, otherwise None.
     """
     if not wait_for_llm_server():
         return False, None, None
@@ -294,7 +339,20 @@ def submit_bash(file_path, **kwargs):
     return successful_sub_flag, job_id, local_output
 
 def check_contents_for_error(contents):
-    """Return true on completion, false on a recognized failure and None while pending."""
+    """Classify an evolution job's output using its completion and error markers.
+
+    Parameters
+    ----------
+    contents : str
+        Captured job output or the current contents of its Slurm log.
+
+    Returns
+    -------
+    bool or None
+        True for ``job done``. A traceback, Slurm step error, cancellation,
+        time limit or epilog without completion gives False. A log without
+        any terminal marker gives None.
+    """
     contents_lower = contents.lower()
     # Check for explicit error indicators
     if "traceback" in contents_lower or "slurmstepd: error" in contents_lower:
@@ -316,10 +374,32 @@ def check_contents_for_error(contents):
     return None
         
 def check4job_completion(job_id, local_output=None, check_interval=60, timeout=3600*30, extension=""):
-    """Inspect local output or poll the Slurm log in the specified subdirectory.
+    """Inspect captured output once or wait for a Slurm job to finish.
 
-    The check interval and timeout are in seconds. Local output must have
-    a terminal status. Polling returns false on timeout.
+    Parameters
+    ----------
+    job_id : str, int or None
+        Identifier in ``slurm-<job_id>.out``. May be None for local runs.
+    local_output : str, optional
+        Captured output to inspect immediately. Omit it to poll the log.
+    check_interval : float, optional
+        Seconds between log checks. Defaults to 60.
+    timeout : float, optional
+        Maximum polling time in seconds. Defaults to 30 hours.
+    extension : str, optional
+        Prefix inserted between ``SLURM_OUTPUT_PATH`` and the log filename.
+        Include the trailing slash for a subdirectory such as ``evolution/``.
+        Defaults to an empty string.
+
+    Returns
+    -------
+    bool
+        True on completion or False on a recognized failure or timeout.
+
+    Raises
+    ------
+    Exception
+        If the supplied local output has no recognizable completion or error marker.
     """
     if local_output is not None:
         state = check_contents_for_error(local_output)
@@ -529,11 +609,26 @@ def cancel_eval_job(gene_id, reason):
         print(f"\t☠ Failed to cancel eval job {job_id} for {gene_id}: {stderr}", flush=True)
 
 def check_and_update_fitness(population, timeout=EVAL_NO_PROGRESS_TIMEOUT_SECONDS, loop_delay=60):
-    """Poll candidate creation and evaluation, reusing completed results.
+    """Poll candidate creation and evaluation until no jobs remain pending.
 
-    Times are in seconds. The timeout runs from evaluation submission
-    when available, otherwise from the initial job start. Failures and
-    timeouts receive invalid fitness. Pending jobs use a separate sentinel.
+    Parameters
+    ----------
+    population : sequence of DEAP individuals
+        Candidates to update in place. Each holds a gene ID at index zero.
+        A placeholder fitness marks candidates awaiting a result.
+    timeout : float, optional
+        Seconds to wait from evaluation submission, or from the initial job
+        start if evaluation has yet to begin. Defaults to
+        ``EVAL_NO_PROGRESS_TIMEOUT_SECONDS``.
+    loop_delay : float, optional
+        Seconds between passes while jobs remain pending. Defaults to 60.
+
+    Returns
+    -------
+    None
+        Updates individual fitness values and ``GLOBAL_DATA``. Completed jobs
+        reuse stored scores. A timeout assigns invalid fitness and requests
+        cancellation of the associated Slurm evaluation, if present.
     """
     box_print("SUBMITTING MODELS CREATED BY LLM")
     count = 0
@@ -591,10 +686,28 @@ def check_and_update_fitness(population, timeout=EVAL_NO_PROGRESS_TIMEOUT_SECOND
         count+=1
         
 def update_individual(ind, new_gene_id, old_gene_id=None, process_success=True, process_type='Mutation'):
-    """Return the new individual on success or restore the parent ID on failure.
+    """Choose the child's ID on success or restore the parent's ID on failure.
 
-    Restoring the ID creates a fresh individual. This function does not
-    recover the parent's fitness from history.
+    Parameters
+    ----------
+    ind : DEAP individual
+        Candidate whose first element is updated when an ID is selected.
+    new_gene_id : str
+        Child ID. Failure removes its entry from ``GLOBAL_DATA``.
+    old_gene_id : str, optional
+        Parent ID to restore on failure. Success removes its entry from
+        ``GLOBAL_DATA`` if present.
+    process_success : bool, optional
+        Whether the operation succeeded. Defaults to True.
+    process_type : str, optional
+        Log label. The default ``Mutation`` prints “Mutated”. Other values
+        print “Mated”.
+
+    Returns
+    -------
+    DEAP individual
+        A fresh individual with the selected ID and no restored fitness.
+        Failure without a parent ID returns the original individual.
     """
     operation = 'Mutated' if process_type == 'Mutation' else 'Mated'
 
@@ -771,9 +884,27 @@ def customCrossover(ind1, ind2, llm_model):
 def customMutation(individual, llm_model, indpb, temp_min=0.02, temp_max=0.35):
     """Submit a mutation of the parent module at a sampled temperature.
 
-    The evolution loop applies mutation_probability before calling this
-    function. The registered indpb argument is unused. With delayed checks,
-    the new ID is provisional until the job is checked.
+    Parameters
+    ----------
+    individual : DEAP individual
+        Parent with its gene ID at index zero. The operation can replace
+        this ID in place.
+    llm_model : str
+        Model identifier passed to the mutation script.
+    indpb : float
+        Registered DEAP argument, currently unused. The evolution loop
+        applies ``mutation_probability`` before calling this function.
+    temp_min : float, optional
+        Lower bound for uniform temperature sampling. Defaults to 0.02.
+    temp_max : float, optional
+        Upper bound for sampling. Defaults to 0.35. The sampled temperature
+        is rounded to two decimal places.
+
+    Returns
+    -------
+    DEAP individual
+        Child on success or a fresh individual with the parent ID on failure.
+        With delayed checks, the child ID is provisional until verification.
     """
     print('customMutation, llm_model:', llm_model)
 
@@ -920,7 +1051,21 @@ def load_checkpoint(folder_name="checkpoints", checkpoint_file=None, global_path
     return population_data, start_gen, global_data
 
 def true_nsga2(pop, k):
-    """Order by NSGA-II and assign crowding before DCD tournaments in groups of four."""
+    """Rank the population with NSGA-II before crowding-distance tournaments.
+
+    Parameters
+    ----------
+    pop : sequence of DEAP individuals
+        Evaluated candidates whose fitness objects receive crowding distances.
+    k : int
+        Requested number of selections, rounded down to a multiple of four.
+
+    Returns
+    -------
+    list
+        Tournament winners drawn from the repeated, ranked population.
+        A candidate can appear more than once.
+    """
     pop = tools.selNSGA2(pop, len(pop))
     k = k // 4 * 4
     pop = k * pop
