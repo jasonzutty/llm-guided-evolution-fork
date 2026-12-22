@@ -17,9 +17,15 @@ before starting the relevant processes.
    * - ``LOCAL_LLM``
      - ``true``
      - Send generation requests to the separate inference service.
+   * - ``LLMGE_BACKEND``
+     - ``cuda``
+     - Select ``mlx`` on both server and client for local Apple Silicon inference.
+   * - ``LLMGE_MODEL_PATH``
+     - Qwen3-Coder 30B A3B Instruct 8-bit
+     - Override the MLX model ID or point to a local snapshot directory.
    * - ``LLMGE_PORT``
      - ``8137``
-     - Set the generated server port and the default Llama client port.
+     - Set the launcher and client port. Match the port passed to Uvicorn.
    * - ``LLMGE_CLUSTER``
      - ``pace-ice``
      - Select the profile when generating launchers.

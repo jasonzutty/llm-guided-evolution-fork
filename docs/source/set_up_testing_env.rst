@@ -43,10 +43,57 @@ order ``fp_count,fn_count``. This requires no inference. A missing
 The validation split happens after preprocessing. Use this run to verify
 the pipeline before interpreting research results.
 
-For live runs, see :doc:`api_docs/constants`. The current inference
-server requires CUDA and access to the configured weights. A CPU seed
-evaluation alone does not exercise that server.
+For live runs, see :doc:`api_docs/constants`. The default server uses
+CUDA and the configured cluster weights. Scoring the seed does not
+exercise inference.
 
 For the PACE-ICE test environment, follow :doc:`github_actions_runner`
 to register the runner, configure data access and reconnect with tmux.
 See :doc:`cicd_slurm_testing_architecture` for the cluster jobs.
+
+Apple Silicon and MLX (experimental)
+------------------------------------
+
+Use native arm64 Python 3.12 in a Mac terminal with Metal access.
+Start both terminals at the repository root. The server uses a separate
+uv environment and loads the cached
+``mlx-community/Qwen3-Coder-30B-A3B-Instruct-8bit`` model (about 32 GB
+of weights, plus runtime memory). Set ``LLMGE_MODEL_PATH`` to an existing
+MLX snapshot directory to use a different local chat model. The command
+below permits package installation and disables model downloads.
+
+.. code-block:: bash
+
+   UV_PROJECT_ENVIRONMENT=.cache/mlx-env HF_HUB_OFFLINE=1 LLMGE_BACKEND=mlx \
+     uv run --locked --only-group mlx python -m uvicorn src.server:app \
+     --host 127.0.0.1 --port 8137
+
+Keep this process running. One worker handles requests serially. If it
+reports no visible Metal GPU, check access from a regular Mac terminal
+before troubleshooting weights. In the second terminal, verify that the
+health response reports ``mlx`` and try one real mutation. The test
+checks the syntax of a temporary ExquisiteNetV2 variant without training it.
+
+.. code-block:: bash
+
+   export LLMGE_BACKEND=mlx LOCAL=true LOCAL_LLM=true DELAYED_CHECK=false
+   curl --fail http://127.0.0.1:8137/
+   uv run --locked --only-group test python -m pytest -q --run-live tests/operators/test_mutations.py
+
+To run a full Titanic evolution, first complete the seed steps above.
+Use an isolated checkout with limited permissions and no credentials.
+The runner executes generated Python. From the second terminal, use fresh
+checkpoint directories for a new experiment.
+
+.. code-block:: bash
+
+   uv run --locked python -m src.run_improved --llm_model mlx \
+     --prompt_group titanic/focused --checkpoints titanic_test/mlx/pop \
+     --global_path titanic_test/mlx/global
+
+The defaults start with 32 individuals and run five generations.
+Local MLX jobs run under Bash without a Slurm profile or hostname file.
+Inspect the generated scripts and checkpoints under ``titanic_test/``,
+variants in ``sota/Titanic/models/llmge_models/`` and scores in
+``sota/Titanic/results/``. Reusing the directories resumes from existing
+checkpoints. Stop the server with Ctrl-C when finished.

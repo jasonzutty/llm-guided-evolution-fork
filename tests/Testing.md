@@ -8,7 +8,7 @@ From the repository root with Python 3.12 and uv, run the same lint and test ent
 scripts/workflows/python_app.sh
 ```
 
-The initial sync can fetch locked packages. The `test` group includes pytest, flake8, DEAP, NumPy, PyYAML and Requests with their dependencies. It skips the model, GPU, training and dataset packages. The script runs lint and tests with uv offline after installation. For just the tests, run `uv run --locked --only-group test python -m pytest -q`. Plain `pytest` in that environment runs the same default selection.
+The initial sync can fetch locked packages. The `test` group includes pytest, flake8, DEAP, NumPy, PyYAML, Requests, FastAPI and HTTPX with their dependencies. It skips the model, GPU, training and dataset packages. The script runs lint and tests with uv offline after installation. For just the tests, run `uv run --locked --only-group test python -m pytest -q`. Plain `pytest` in that environment runs the same default selection.
 
 The default suite checks migration examples, the frozen fixture inventory, operator behavior, result handling and PR workflow settings. It replaces model responses while exercising prompt construction, response extraction and variant assembly. It needs no API key, GPU, Titanic data, model download, server or scheduler. Deselected cases are listed below.
 
@@ -35,7 +35,9 @@ For the synthetic evaluator check, run `uv run --locked python -m pytest -q --ru
 
 ### Live server and benchmarks
 
-The live tests first probe the existing server using `run_job_outputs/hostname.log` and `LLMGE_PORT` (default 8137). If unavailable, they fail unless `LLMGE_AUTO_START_SERVER=1` is set. Automatic startup defaults to a local server. To submit a server job instead, also set `LLMGE_TEST_SERVER_MODE=slurm` and supply `--run-slurm`. The environment variable alone never starts a server. The [cluster workflow](../docs/source/cicd_slurm_testing_architecture.rst) prepares its own server.
+With `LLMGE_BACKEND=mlx`, start the [Apple Silicon server](../docs/source/set_up_testing_env.rst) separately. Live checks probe loopback on `LLMGE_PORT` (default 8137) and skip automatic launch. The [offline server tests](test_server.py) exercise MLX and CUDA routing with simulated model calls.
+
+By default, live tests first probe the existing server using `run_job_outputs/hostname.log` and `LLMGE_PORT` (default 8137). If unavailable, they fail unless `LLMGE_AUTO_START_SERVER=1` is set. Automatic startup defaults to a local server. To submit a server job instead, also set `LLMGE_TEST_SERVER_MODE=slurm` and supply `--run-slurm`. The environment variable alone never starts a server. The [cluster workflow](../docs/source/cicd_slurm_testing_architecture.rst) prepares its own server.
 
 With a prepared service and authorized data, run the following from the root. It sends real requests and executes generated Python.
 

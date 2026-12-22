@@ -28,9 +28,22 @@ def clean_code_from_llm(code_from_llm):
         #return ""
 
 def get_llm_code_generator(llm_model):
-    # LOCAL_LLM selects the server client. The server controls the loaded weights.
+    """Select the generation and quality-control functions for an operator.
+
+    Parameters
+    ----------
+    llm_model : str
+        Model identifier used to route generation. With LOCAL_LLM enabled,
+        the server selects the weights. MLX always uses the loopback client.
+
+    Returns
+    -------
+    tuple of callable
+        Generation function and its associated quality-control helper.
+        Quality control is disabled in the default Titanic configuration.
+    """
     if LOCAL_LLM:
-        if llm_model in (LLM_MIXTRAL, LLM_LLAMA3, 'llama3.3'):
+        if os.getenv("LLMGE_BACKEND") == "mlx" or llm_model in (LLM_MIXTRAL, LLM_LLAMA3, 'llama3.3'):
             llm_code_generator = submit_mixtral_local
         elif llm_model == LLM_DEEPSEEK:
             llm_code_generator = submit_deepseek_local
@@ -561,23 +574,23 @@ def submit_gemma3(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1,
         return output_txt, generate_text
     
 def get_llm_server_hostname():
-    """Read the hostname recorded by the launcher on shared storage.
+    """Resolve the server host for readiness and generation.
 
     Returns
     -------
     str
-        First line of the file at ``HOSTNAME_DIR`` with whitespace stripped.
+        Loopback for MLX. Otherwise the first line of ``HOSTNAME_DIR`` with whitespace stripped.
 
     Raises
     ------
     FileNotFoundError
-        If the launcher has yet to create the hostname file.
+        If the launcher has yet to create the required hostname file.
     """
-    hostname = None
-    hostname_file_path = HOSTNAME_DIR 
-    with open(hostname_file_path, 'r') as f:
-        hostname = f.readline().strip() 
-    return hostname
+    if os.getenv("LLMGE_BACKEND") == "mlx":
+        return "127.0.0.1"
+    with open(HOSTNAME_DIR) as file:
+        return file.readline().strip()
+
 
 def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False):
     """Request generation from the local service on the configured port.
@@ -593,7 +606,7 @@ def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15
     top_p : float, optional
         Cumulative probability cutoff for nucleus sampling. Defaults to 0.15.
     server_url : str, optional
-        Overwritten with the recorded hostname, ``PORT`` and the
+        Overwritten with the resolved hostname, ``PORT`` and the
         ``/generate`` path, even when a URL is supplied.
     return_gen : bool, optional
         Leave False for text generation. The local client has no generator

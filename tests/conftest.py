@@ -1,3 +1,4 @@
+import json
 import os
 import socket
 import subprocess
@@ -23,7 +24,9 @@ def _server_url(hostname):
     return f"http://{hostname}:{PORT}/"
 
 
-def _hostname_from_file():
+def _server_hostname():
+    if os.getenv("LLMGE_BACKEND") == "mlx":
+        return "127.0.0.1"
     try:
         hostname = HOSTNAME_FILE.read_text().strip()
     except OSError:
@@ -36,8 +39,10 @@ def _server_is_ready(hostname):
         return False
     try:
         with urllib.request.urlopen(_server_url(hostname), timeout=5) as response:
+            if os.getenv("LLMGE_BACKEND") == "mlx":
+                return response.status == 200 and json.load(response).get("backend") == "mlx"
             return 200 <= response.status < 300
-    except (TimeoutError, urllib.error.URLError, OSError):
+    except (TimeoutError, urllib.error.URLError, OSError, ValueError):
         return False
 
 
@@ -52,7 +57,7 @@ def _wait_for_server(timeout=READY_TIMEOUT):
                 f"(exit code {_local_server_process.returncode})."
             )
 
-        hostname = _hostname_from_file()
+        hostname = _server_hostname()
         if hostname:
             last_hostname = hostname
         if _server_is_ready(hostname):
@@ -206,9 +211,11 @@ def live_server(request):
     """Reuse a prepared server. Launch one only with explicit permission."""
     if not request.config.getoption("--run-live"):
         pytest.fail("Live inference requires --run-live")
-    hostname = _hostname_from_file()
+    hostname = _server_hostname()
     if _server_is_ready(hostname):
         return
+    if os.getenv("LLMGE_BACKEND") == "mlx":
+        pytest.fail("Start the MLX server separately as described in tests/Testing.md")
     if os.getenv("LLMGE_AUTO_START_SERVER", "0") != "1":
         pytest.fail("Start the inference server or set LLMGE_AUTO_START_SERVER=1")
     mode = os.getenv("LLMGE_TEST_SERVER_MODE", "local")

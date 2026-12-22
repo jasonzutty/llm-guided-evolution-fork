@@ -1,21 +1,17 @@
 import asyncio
 import os
+import platform
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 
-# This server is PyTorch-only. Prevent Transformers from importing TensorFlow
-# pipeline modules, which can fail when TensorFlow is installed but incomplete.
-os.environ.setdefault("USE_TF", "0")
-os.environ.setdefault("USE_TORCH", "1")
-
-import torch
-import transformers
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from src.cfg.constants import *
 
-app = FastAPI(title="LLM API", version="1.0")
+from src.cfg.constants import LLM_MAX_NEW_TOKENS, MODEL_PATH
 
+MLX_MODEL = "mlx-community/Qwen3-Coder-30B-A3B-Instruct-8bit"
 BATCH_SIZE = 8  # num of LLM requests to process at once
 BATCH_WAIT_TIME = 2  # max wait time for batch to fill in s
 
@@ -31,6 +27,8 @@ class LLMModel:
 
     @staticmethod
     def _log_cuda_state():
+        import torch
+
         print(f"CUDA_VISIBLE_DEVICES={os.getenv('CUDA_VISIBLE_DEVICES', '<unset>')}", flush=True)
         print(f"torch version={torch.__version__}", flush=True)
         try:
@@ -45,6 +43,8 @@ class LLMModel:
 
     @staticmethod
     def _validate_cuda_available():
+        import torch
+
         LLMModel._log_cuda_state()
         if not torch.cuda.is_available() or torch.cuda.device_count() == 0:
             raise RuntimeError(
@@ -57,18 +57,23 @@ class LLMModel:
             with cls._lock:
                 if cls._instance is None:
                     print(f"Loading model at {MODEL_PATH} for the first time", flush=True)
-                    cls._instance = super(LLMModel, cls).__new__(cls)
-                    cls._instance._initialize()
+                    model = super().__new__(cls)
+                    model._initialize()
+                    cls._instance = model
                     print('I created my instance', flush=True)
                     print(dir(cls._instance), flush=True)            
         return cls._instance
     
     def _initialize(self):
-        print("initializing", flush=True)
+        # Avoid importing incomplete TensorFlow installations in the CUDA pipeline.
+        os.environ.setdefault("USE_TF", "0")
+        os.environ.setdefault("USE_TORCH", "1")
+        import torch
+        import transformers
+
         self._validate_cuda_available()
         # MODEL_PATH can refer to weights directly or to a cache with snapshots.
         model_path = MODEL_PATH
-        import os
         snapshots_dir = os.path.join(model_path, 'snapshots')
         if os.path.isdir(snapshots_dir):
             # Select the lexicographically last directory name.
@@ -240,7 +245,18 @@ class LLMModel:
                 self.is_processing = False
     
     async def generate(self, request_dict):
-        """Submit a request to the batch processor"""
+        """Enqueue a CUDA generation request and wait for its batch.
+
+        Parameters
+        ----------
+        request_dict : dict
+            Prompt, token cap, temperature and top-p from the validated request.
+
+        Returns
+        -------
+        dict
+            Generated text, batch inference time in seconds and batch size.
+        """
         # future is a placeholder for later result
         future = asyncio.Future()
         
@@ -253,52 +269,118 @@ class LLMModel:
         # wait & return future result
         return await future
 
+
+def _require_metal():
+    """Fail before importing MLX builds that abort when no GPU is visible."""
+    import ctypes
+
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        raise RuntimeError("LLMGE_BACKEND=mlx requires native Apple Silicon macOS.")
+    metal = ctypes.CDLL("/System/Library/Frameworks/Metal.framework/Metal")
+    metal.MTLCreateSystemDefaultDevice.restype = ctypes.c_void_p
+    if not metal.MTLCreateSystemDefaultDevice():
+        raise RuntimeError("No Metal GPU is visible to this process. Run the MLX server in a Mac session with GPU access.")
+
+
+def _load_mlx():
+    """Load once on the same worker that will run every Metal generation."""
+    _require_metal()
+    from mlx_lm import generate, load
+    from mlx_lm.sample_utils import make_sampler
+
+    model, tokenizer = load(os.getenv("LLMGE_MODEL_PATH", MLX_MODEL))
+
+    def complete(request):
+        start = time.perf_counter()
+        prompt = tokenizer.apply_chat_template(
+            [{"role": "user", "content": request["prompt"]}],
+            tokenize=False, add_generation_prompt=True,
+        )
+        sampler = make_sampler(temp=request["temperature"], top_p=request["top_p"])
+        text = generate(
+            model=model, tokenizer=tokenizer, prompt=prompt, sampler=sampler,
+            max_tokens=request["max_new_tokens"],
+        )
+        return {
+            "generated_text": text,
+            "response_time_sec": round(time.perf_counter() - start, 2),
+            "batch_size": 1,
+        }
+
+    return complete
+
+
+@asynccontextmanager
+async def _lifespan(app):
+    """Prepare the selected backend before accepting requests."""
+    backend = os.getenv("LLMGE_BACKEND", "cuda")
+    app.state.backend = backend
+    if backend == "mlx":
+        loop = asyncio.get_running_loop()
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            complete = await loop.run_in_executor(worker, _load_mlx)
+
+            async def generate_one(request):
+                return await loop.run_in_executor(worker, complete, request)
+
+            app.state.generate = generate_one
+            try:
+                yield
+            finally:
+                del app.state.generate
+    elif backend == "cuda":
+        model = LLMModel()
+        await model.start_batch_processor()
+        app.state.generate = model.generate
+        try:
+            yield
+        finally:
+            del app.state.generate
+            # The queue belongs to this event loop and cannot be reused on restart.
+            LLMModel._instance = None
+            model.batch_task.cancel()
+            await model.batch_task
+    else:
+        raise ValueError("LLMGE_BACKEND must be cuda or mlx")
+
+
+app = FastAPI(title="LLM API", version="1.0", lifespan=_lifespan)
+
+
 @app.post("/generate")
 async def generate_text(request: LLMRequest):
-    """
-    Submits LLMRequest to the local model. If the model has not been intialized before, this function will first have to intialize the model.
+    """Generate a completion with the backend selected at server startup.
 
-    Parameters:
-    LLMRequest:
-        txt2llm (str): input to llm
-        max_new_tokens (int): maximum number of tokens model should generate
-        top_p (int): threshold, higher to consider wider range of words
-        temperature (int): randomness, higher for more varied outputs
+    Parameters
+    ----------
+    request : LLMRequest
+        Prompt and optional generation settings. The token limit defaults
+        to LLM_MAX_NEW_TOKENS, top-p to 0.8 and temperature to 0.7.
 
-    Returns:
-    dict: generated_text (output of LLM) and response_time (time after intializing model until generated text obtained)
+    Returns
+    -------
+    dict
+        Completion in generated_text, inference time in
+        response_time_sec and batch_size (always one on MLX).
+
+    Raises
+    ------
+    HTTPException
+        With status 500 if generation fails.
     """
     try:
-        # Convert request to dict
-        request_dict = {
-            "prompt": request.prompt,
-            "max_new_tokens": request.max_new_tokens,
-            "top_p": request.top_p,
-            "temperature": request.temperature
-        }
-        
-        # Get the model instance
-        model = LLMModel()
-        # Submit to the batch processor and wait for result
-        start_time = time.time()
-        print(f"Request received at {time.strftime('%H:%M:%S', time.localtime(start_time))}", flush=True)
-        
-        result = await model.generate(request_dict)
-        
-        print(f"Request completed in {time.time() - start_time:.2f}s", flush=True)
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return await app.state.generate(request.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
 
 @app.get("/")
 async def root():
-    return {"message": "LLM API is running!"}
+    """Report readiness after model loading.
 
-print('Server running with server-side batching!', flush=True)
-
-
-@app.on_event("startup")
-async def preload_model():
-    """Load the model at process start so first request is fast."""
-    model = LLMModel()
-    await model.start_batch_processor()
+    Returns
+    -------
+    dict
+        Service message and active inference backend.
+    """
+    return {"message": "LLM API is running!", "backend": app.state.backend}

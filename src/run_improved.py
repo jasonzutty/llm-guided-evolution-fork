@@ -17,7 +17,7 @@ from deap import base, creator, tools
 from deap.tools import HallOfFame, ParetoFront
 from functools import partial
 from src.utils.print_utils import print_population, print_scores, box_print, print_job_info
-from src.llm_utils import split_file, retrieve_base_code
+from src.llm_utils import get_llm_server_hostname, split_file, retrieve_base_code
 from src.cfg.constants import *
 from src.cfg import constants
 import glob
@@ -30,6 +30,10 @@ AVAILABLE_LLM_MODELS = globals().get("ISLAND_LLMS", [])
 if not AVAILABLE_LLM_MODELS and globals().get("LLM_MODEL"):
     AVAILABLE_LLM_MODELS = [globals()["LLM_MODEL"]]
 
+if os.getenv("LLMGE_BACKEND") == "mlx":
+    DEFAULT_LLM_MODEL = "mlx"
+    AVAILABLE_LLM_MODELS = ["mlx"]
+
 LLM_SERVER_READY = False
 
 def print_ancestry(data):
@@ -39,6 +43,27 @@ def print_ancestry(data):
         print(f"\t{data[gene]['MUTATE_TYPE']}")
 
 def load_yaml(file_path=constants.SLURM_CONFIG_DIR):
+    """Get job templates for the current execution mode.
+
+    Parameters
+    ----------
+    file_path : str or path-like, optional
+        Directory containing slurm_config.yaml. Defaults to SLURM_CONFIG_DIR.
+        Local MLX runs use plain Bash and ignore this directory.
+
+    Returns
+    -------
+    dict
+        Operator and evaluation script templates and the GPU selection.
+
+    Raises
+    ------
+    FileNotFoundError
+        If a configuration is required and the YAML file is missing.
+    """
+    if LOCAL and os.getenv("LLMGE_BACKEND") == "mlx":
+        script = "#!/bin/bash\nset -eu\n{}\n"
+        return {"gpu_selection": "", "llm_bash_script": script, "python_bash_script": script}
     with open(os.path.join(file_path, 'slurm_config.yaml'), 'r') as file:
         config = yaml.safe_load(file)
     return config
@@ -243,7 +268,23 @@ def create_bash_file(file_path, **kwargs):
 
 
 def wait_for_llm_server(timeout=3600, check_interval=10):
-    """Wait for local LLM server hostname file and HTTP endpoint to become ready."""
+    """Wait for the configured inference endpoint and cache a successful check.
+
+    Parameters
+    ----------
+    timeout : int, optional
+        Maximum wait in seconds, default 3600. LLM_SERVER_READY_TIMEOUT
+        overrides this value.
+    check_interval : int, optional
+        Seconds between probes, default 10. LLM_SERVER_READY_CHECK_INTERVAL
+        overrides this value.
+
+    Returns
+    -------
+    bool
+        True for a ready service or when LOCAL_LLM is disabled. False on
+        timeout or when MLX was requested and another backend responded.
+    """
     global LLM_SERVER_READY
 
     if not LOCAL_LLM:
@@ -263,21 +304,25 @@ def wait_for_llm_server(timeout=3600, check_interval=10):
     last_error = None
 
     while time.time() - start_time <= timeout:
-        if os.path.exists(HOSTNAME_DIR):
-            try:
-                with open(HOSTNAME_DIR, 'r') as file:
-                    hostname = file.readline().strip()
-            except OSError as err:
-                last_error = err
+        try:
+            hostname = get_llm_server_hostname()
+        except OSError as err:
+            last_error = err
 
         if hostname:
             server_url = f"http://{hostname}:{PORT}/"
             try:
                 with urllib.request.urlopen(server_url, timeout=5) as response:
                     if 200 <= response.status < 300:
+                        if os.getenv("LLMGE_BACKEND") == "mlx" and json.load(response).get("backend") != "mlx":
+                            print(f"Expected an MLX server at {server_url}", flush=True)
+                            return False
                         LLM_SERVER_READY = True
                         print(f"\t☑ LLM server is ready at {server_url}", flush=True)
                         return True
+            except json.JSONDecodeError:
+                print(f"Invalid MLX health response from {server_url}", flush=True)
+                return False
             except urllib.error.URLError as err:
                 last_error = err
             except TimeoutError as err:
@@ -286,7 +331,7 @@ def wait_for_llm_server(timeout=3600, check_interval=10):
         elapsed = round(time.time() - start_time)
         print(
             f"\t‣ Waiting for LLM server readiness ({elapsed}s/{timeout}s). "
-            f"Host file: {HOSTNAME_DIR}",
+            f"Host: {hostname or HOSTNAME_DIR}",
             flush=True,
         )
         time.sleep(check_interval)
@@ -1107,6 +1152,8 @@ if __name__ == "__main__":
     # Parse the arguments
     args = parser.parse_args()
     llm_model = args.llm_model
+    if os.getenv("LLMGE_BACKEND") == "mlx" and not (LOCAL and LOCAL_LLM):
+        parser.error("MLX requires LOCAL=true and LOCAL_LLM=true for local evolution")
 
     PROMPT_GLOB = resolve_prompt_glob(args.prompt_group)
 
