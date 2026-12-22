@@ -40,7 +40,7 @@ def clean_code_from_llm(code_from_llm):
         #return ""
 
 def get_llm_code_generator(llm_model):
-    # Prefer the local uvicorn-hosted model when configured
+    # LOCAL_LLM selects the server client. The server controls the loaded weights.
     if LOCAL_LLM:
         if llm_model in (LLM_MIXTRAL, LLM_LLAMA3, 'llama3.3'):
             llm_code_generator = submit_mixtral_local
@@ -83,7 +83,7 @@ def get_llm_code_generator(llm_model):
     return llm_code_generator, qc_func
 
 def generate_augmented_code(txt2llm, augment_idx, apply_quality_control, top_p, llm_model, temperature):
-    """Generates augmented code using Mixtral."""
+    """Generate a code segment through the configured backend, optionally applying quality control."""
     print("LLM being used: ", llm_model)
     box_print("PROMPT TO LLM", print_bbox_len=60, new_line_end=False)
     print(txt2llm, flush=True)
@@ -134,10 +134,10 @@ def extract_note(txt):
     return ''
 
 def split_file(filename):
+    """Return the prefix followed by each editable segment, without the delimiters."""
     with open(filename, 'r') as file:
         content = file.read()
 
-    # Regular expression for the pattern
     pattern = r"# --OPTION--"
     parts = re.split(pattern, content)
 
@@ -512,6 +512,7 @@ def submit_gemma3(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1,
         return output_txt, generate_text
     
 def get_llm_server_hostname():
+    """Read the server hostname recorded by the launcher on shared storage."""
     hostname = None
     hostname_file_path = HOSTNAME_DIR 
     with open(hostname_file_path, 'r') as f:
@@ -519,11 +520,12 @@ def get_llm_server_hostname():
     return hostname
 
 def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False):
+    """Send generation to the hostname file and configured port, overriding server_url."""
     if server_url is None:
         server_url = f"http://{os.getenv('SERVER_HOSTNAME', 'localhost')}:{PORT}/generate"
     payload = {
         "prompt": prompt,
-        "max_new_tokens": max_new_tokens, # can change to random between 800 - 1000 if needed
+        "max_new_tokens": max_new_tokens,
         "temperature": temperature,
         "top_p": top_p
     }
@@ -555,11 +557,12 @@ def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15
         return None
 
 def submit_deepseek_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False):
+    """Use the explicit URL or the recorded hostname on the legacy port 8000."""
     if server_url is None:
         server_url = f"http://{get_llm_server_hostname()}:8000/generate"
     payload = {
         "prompt": prompt,
-        "max_new_tokens": max_new_tokens, # can change to random between 800 - 1000 if needed
+        "max_new_tokens": max_new_tokens,
         "temperature": temperature,
         "top_p": top_p
     }

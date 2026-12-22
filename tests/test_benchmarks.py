@@ -1,15 +1,7 @@
-"""
-LLMGE Benchmark Tests — Mutation Quality Comparison
+"""Report live mutation and crossover comparisons against saved baselines.
 
-Compares new LLM mutations against saved baselines to track whether
-model quality improves or regresses over time.
-
-Tests always PASS — they report results via print output.
-
-Requires: LLM server running, mutated_baselines.csv generated.
-
-Run:
-    uv run pytest tests/test_benchmarks.py -v -s
+Missing baselines can skip cases. Inspect captured output for quality
+changes. Test success alone does not indicate an improvement.
 """
 import os
 import ast

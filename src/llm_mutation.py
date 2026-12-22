@@ -21,29 +21,28 @@ from llm_utils import (split_file, submit_mixtral, submit_mixtral_hf,
                        extract_note, clean_code_from_llm, retrieve_base_code)
 
 def validate_generated_chunk(code_from_llm):
-    """Reject common invalid patterns as defined by config"""
+    """Check configured forbidden patterns, accepting the chunk when no list is defined."""
     try:
         for pattern, reason in FORBIDDEN_PATTERNS:
             if pattern in code_from_llm:
                 return False, reason
         return True, ""
     except NameError:
-        #if FORBIDDEN_PATTERNS not defined return true
         return True, ""
 
 def augment_network(input_filename='network.py', output_filename='network_x.py', template_txt=None,
                     top_p=0.15, llm_model=LLM_DEEPSEEK, temperature=0.1, apply_quality_control=False):
-    
+    """Choose a segment after the prefix, fill the prompt file and write a variant.
+
+    A nonempty response that fails chunk validation falls back to the
+    parent segment. An empty response currently falls back to the prompt.
+    """
     print(f'Loading {input_filename} code')
     print('Using')
     parts = split_file(input_filename)
     augment_idx = np.random.randint(1, len(parts))
     # select code to be augmented randomly 
     code2llm = parts[augment_idx]
-    # prompt_templates = glob.glob(f'{ROOT_DIR}/templates/FixedPrompts/*/*.txt')
-    # template_path = np.random.choice(prompt_templates)
-    # template_path = f'{ROOT_DIR}/templates/{fname}'
-
     fname = os.path.join(ROOT_DIR, template_txt)
     with open(fname, 'r') as file:
         template_txt = file.read()
@@ -66,8 +65,6 @@ def augment_network(input_filename='network.py', output_filename='network_x.py',
 
     note_txt = extract_note(code2llm)
     parts[augment_idx] = f"\n{note_txt}{code_from_llm}\n"
-    # prompt_log = f'# Parent Prompt: {template_path} Root Code: {input_filename}\n'
-    # python_network_txt = prompt_log + '# --OPTION--'.join(parts)
     python_network_txt = '# --OPTION--'.join(parts)
     # Write the text to the file
     output_file = Path(output_filename)

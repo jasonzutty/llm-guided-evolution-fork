@@ -1,82 +1,44 @@
-Setting Up the Unit Testing Environment for the GitHub Actions Runner
-=====================================================================
+Set up a local test
+===================
 
-This tutorial explains how to prepare the GitHub Actions self-hosted runner on
-PACE-ICE for unit testing.
-
-
-Step 1: Start the Runner with tmux
-----------------------------------
-
-Use ``tmux`` so the runner keeps running even if you disconnect from SSH.
-
-Create a new ``tmux`` session:
+Use a checkout that preserves symlinks. The tracked ``src/cfg/constants.py``
+selects ``constants_titanic.py``. Install uv and run from the repository root.
+The first sync requires access to the Python dependencies.
 
 .. code-block:: bash
 
-   tmux new -s runner
+   uv sync --locked --python 3.12
+   LLMGE_AUTO_START_SERVER=0 uv run --locked python -m pytest -q tests/test_individuals.py::test_individual_is_valid_python
 
-Inside the ``tmux`` session, go to the GitHub Actions runner directory:
+The syntax check parses nine valid fixtures. Running the full suite can
+start an inference server or submit jobs. Disabling automatic startup
+does not skip tests that call a server. See ``tests/Testing.md`` for details.
 
-.. code-block:: bash
+Score the seed
+--------------
 
-   cd ~/actions-runner
-
-Start the runner:
-
-.. code-block:: bash
-
-   ./run.sh
-
-If the runner starts correctly, you should see output similar to:
-
-.. code-block:: text
-
-   Listening for Jobs
-
-Detach from the ``tmux`` session without stopping the runner:
-
-.. code-block:: text
-
-   Ctrl + b, then press d
-
-To reconnect to the runner session later:
+Supply the Titanic competition training file at
+``sota/Titanic/data/train.csv``. The download helper in that directory
+requires Kaggle credentials and permission to access the competition.
 
 .. code-block:: bash
 
-   tmux attach -t runner
+   cd sota/Titanic
+   uv run --locked python preprocess.py
+   uv run --locked python eval.py
+   cat results/seed_results.csv
+   cd ../..
 
-To list active ``tmux`` sessions:
+The evaluator fits the seed and writes a header and two counts in the
+order ``fp_count,fn_count``. This requires no inference. A missing
+``processed_train.csv`` means the preprocessing step needs attention.
+The validation split happens after preprocessing. Use this run to verify
+the pipeline before interpreting research results.
 
-.. code-block:: bash
+For live runs, see :doc:`api_docs/constants`. The current inference
+server requires CUDA and access to the configured weights. A CPU seed
+evaluation alone does not exercise that server.
 
-   tmux ls
-
-
-Step 2: Configure Kaggle Secrets on GitHub
-------------------------------------------
-
-The Titanic dataset download phase requires Kaggle credentials.
-
-On the GitHub website:
-
-1. Go to your repository.
-2. Open ``Settings``.
-3. Select ``Secrets and variables`` from the sidebar.
-4. Click ``Actions``.
-5. Click ``New repository secret``.
-6. Create the following repository secrets:
-
-   * ``KAGGLE_USERNAME``
-   * ``KAGGLE_KEY``
-
-The ``KAGGLE_USERNAME`` secret should contain your Kaggle username.
-
-The ``KAGGLE_KEY`` secret should contain the API token from your Kaggle account.
-
-To get your Kaggle API token:
-
-1. Go to Kaggle.
-2. Open your account settings.
-3. Scroll to the API section.
-4. Click ``Create New Token``.
+For the PACE-ICE test environment, follow :doc:`github_actions_runner`
+to register the runner, configure data access and reconnect with tmux.
+See :doc:`cicd_slurm_testing_architecture` for the cluster jobs.

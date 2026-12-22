@@ -66,15 +66,12 @@ class LLMModel:
     def _initialize(self):
         print("initializing", flush=True)
         self._validate_cuda_available()
-        # TODO figure out how to better handle the initialization (i.e. mixtral dies because it doesn't have attention)
-        # TODO find out why when this dies the code around it continues i.e. a model is returned to generate_text, but I never see the print out of "I created my instance"
-        # Resolve HF cache directories: if MODEL_PATH is a HF cache dir
-        # (contains 'snapshots/'), find the actual model snapshot
+        # MODEL_PATH can refer to weights directly or to a cache with snapshots.
         model_path = MODEL_PATH
         import os
         snapshots_dir = os.path.join(model_path, 'snapshots')
         if os.path.isdir(snapshots_dir):
-            # Use the latest snapshot
+            # Select the lexicographically last directory name.
             snapshot_dirs = sorted(os.listdir(snapshots_dir))
             if snapshot_dirs:
                 model_path = os.path.join(snapshots_dir, snapshot_dirs[-1])

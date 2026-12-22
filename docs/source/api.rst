@@ -1,17 +1,18 @@
-API
-===
+Python API
+==========
 
-.. autosummary::
-   :toctree: generated
+Function references come from the checkout's docstrings. The active
+``src/cfg/constants.py`` determines which problem configuration is imported.
 
-   run_improved
-   llm_crossover
-   llm_mutation
-   llm_utils
+.. toctree::
+   :maxdepth: 1
 
-
-Indices and tables
-------------------
+   api_docs/run_improved
+   api_docs/llm_mutation
+   api_docs/llm_crossover
+   api_docs/llm_utils
+   api_docs/constants
+   api_docs/print_utils
 
 * :ref:`genindex`
 * :ref:`modindex`

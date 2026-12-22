@@ -1,129 +1,126 @@
-Connecting PACE-ICE to GitHub Actions
-=====================================
+Connect a PACE-ICE runner to GitHub Actions
+===========================================
 
-This tutorial explains how to connect a GitHub Actions self-hosted runner to
-PACE-ICE so that CI/CD workflows can run on Georgia Tech's HPC infrastructure.
+Use this guide to set up the machine that coordinates Slurm tests.
+For local development, start with :doc:`set_up_testing_env`. A local
+checkout does not need a registered runner.
 
-The goal is to register a Linux self-hosted runner on PACE-ICE and connect it
-to a GitHub repository.
+Which runner handles a job?
+---------------------------
 
-Step 1: Create a runner
---------------------------------------------
+* The GitHub-hosted documentation job uses Ubuntu and Python 3.12.
+  The separate ``python-app.yml`` job runs on pull requests and pushes
+  to ``main``. It provisions Python 3.13, then calls
+  ``scripts/workflows/python_app_no_lint.sh``. The project requires
+  Python 3.12. This script prepares CIFAR-10 and invokes pytest with
+  automatic server startup enabled. It does not prepare Titanic data.
+* Both ``llmge_slurm.yml`` and ``upload_test_report.yml`` request
+  ``self-hosted``. The first needs scheduler access. The second needs
+  access to workflow artifacts and permission to write report history.
+  Neither selects a specific cluster by label.
 
-First, generate a self-hosted runner registration command from GitHub.
+.. warning::
 
-1. Navigate to your GitHub repository.
-2. Go to:
+   A workflow can execute code with the runner account's access.
+   GitHub recommends private repositories for self-hosted runners.
+   Use an approved host and restrict access to trusted workflows
+   before connecting a runner. Keep fork PRs on hosted infrastructure.
 
-   ``Settings > Actions > Runners``
-
-3. Click:
-
-   ``New self-hosted runner``
-
-4. Select:
-
-   * Operating system: ``Linux``
-   * Architecture: ``x64``
-
-5. GitHub will show a configuration command similar to the following:
-
-   .. code-block:: bash
-
-      ./config.sh --url https://github.com/Softicles/llm-guided-evolution-cicd --token <RUNNER_REGISTRATION_TOKEN>
-
-
-Step 2: SSH into PACE-ICE
--------------------------
-
-Connect to PACE-ICE using SSH.
-
-.. code-block:: bash
-
-   ssh <gtusername>@login-ice.pace.gatech.edu
-
-Replace ``<gtusername>`` with your Georgia Tech username.
-
-For example:
-
-.. code-block:: bash
-
-   ssh tnguyen831@login-ice.pace.gatech.edu
-
-Step 3: Create a Runner Directory
----------------------------------
-
-Create a dedicated directory for the GitHub Actions runner at the same level as the folder containing LLMGE (for example, saving both inside scratch).
-
-.. code-block:: bash
-
-   mkdir -p actions-runner
-   cd actions-runner
-
-This keeps the runner files separate from your project files.
-
-Step 4: Download and configure the GitHub Actions Runner
-------------------------------------------
-
-For this step, come back to GitHub Action Runner set up guide and follow the instructions there to download the runner to the ``actions-runner`` folder.
-
-During setup, GitHub may ask for:
-
-* Runner name
-* Runner group
-* Runner labels
-* Work directory
-
-You can usually press ``Enter`` to accept the default values.
-
-
-Step 5: Start the Runner
+1. Check the runner host
 ------------------------
 
-After finish setting up, the directory should contain files such as:
-
-* ``config.sh``
-* ``run.sh``
-* ``svc.sh``
-
-Start the runner using:
+Sign in with your Georgia Tech account on a PACE host approved for
+runner processes. The runner needs Bash, Git, uv, Python 3.12, curl,
+unzip and Slurm tools. The checkout, problem data and model files
+must be accessible to the compute jobs. Check scheduler access from
+the runner account in the environment that will start the runner.
 
 .. code-block:: bash
 
-   ./run.sh
+   command -v uv python3 sbatch scontrol sinfo squeue sacct
+   scontrol ping
+   sinfo
 
-After running the runner, go to your GitHub repository and open:
+These checks submit no jobs. Expect a path for each command, a
+responding controller and a partition listing. Resolve missing
+modules or scheduler access before registering.
 
-``Settings > Actions > Runners``
+2. Register the runner
+----------------------
 
-If the runner was configured correctly, it should be in "Idle" status, which means it is connected and waiting for jobs.
-
-Inside your PACE-ICE terminal, you should see output similar to:
-
-.. code-block:: text
-
-   Listening for Jobs
-
-.. important::
-
-   If the runner shows a disk quota error during an automatic runner update, such as:
-
-   .. code-block:: text
-
-      An error occurred: Disk quota exceeded: '/home/.../actions-runner/_work/_update'
-
-   From inside the ``actions-runner`` directory, clean the runner-generated files:
+#. In the target repository, open **Settings → Actions → Runners**.
+   Choose **New self-hosted runner**. Select Linux and the architecture
+   of the runner host. The original PACE setup used x64.
+#. Create a dedicated runner directory outside the LLM-GE checkout.
+   For example, from your home directory with writable scratch space,
+   run the following once for a new installation.
 
    .. code-block:: bash
 
-      # remove diagnostic logs
-      rm -rf _diag/*
+      mkdir -p ~/scratch/actions-runner
+      cd ~/scratch/actions-runner
 
-      # remove job workspace, often huge
-      rm -rf _work/*
+#. Follow the repository's generated download, verification and
+   extraction steps in that directory. Run the supplied ``./config.sh``
+   command for this repository. Keep the registration token private.
+#. Choose the runner group, name, labels and work directory. Check that
+   the runner is eligible for the intended jobs before starting it.
 
-      # optional: remove any cached temp files
-      rm -rf _temp/* 2>/dev/null || true
+See GitHub's `runner registration guide <https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners>`_
+for the platform-specific steps.
 
-   Then start the runner again
+3. Prepare Titanic data access
+------------------------------
 
+The Slurm workflow checks the **job checkout** for both
+``sota/Titanic/data/train.csv`` and ``sota/Titanic/data/processed_train.csv``.
+When both exist, the script skips Kaggle. A copy in a separate working
+directory will not satisfy this check.
+
+If either is missing, the current script requires ``KAGGLE_KEY`` even
+when only preprocessing remains. Use an account with competition
+access. In **Settings → Secrets and variables → Actions**, add
+``KAGGLE_USERNAME`` and ``KAGGLE_KEY`` as repository secrets.
+The workflow passes both to the shell script, which also exports
+the key as ``KAGGLE_API_TOKEN``. See GitHub's
+`Actions secrets guide <https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets>`_.
+Keep values out of source, screenshots and logs.
+
+4. Start and reconnect
+----------------------
+
+If your host permits interactive runners, use ``tmux`` to keep the
+session available after disconnecting. From the runner host, start a
+session and run the following commands inside it.
+
+.. code-block:: bash
+
+   tmux new -s runner
+   cd ~/scratch/actions-runner
+   ./run.sh
+
+Starting the listener makes it eligible to take queued jobs immediately.
+Look for ``Listening for Jobs`` and **Idle** in the repository's runner
+list when no job is assigned. Press **Ctrl+b**, then **d** to detach.
+From a later shell on the same host, use ``tmux ls`` and
+``tmux attach -t runner`` to reconnect. Check the existing session before
+starting another listener.
+
+Troubleshooting
+---------------
+
+* **Offline or queued.** Check the listener session, runner group and
+  labels. Inspect the runner's ``_diag/`` logs. A job waiting in GitHub
+  has no Slurm job ID yet.
+* **Disk quota exceeded during update.** From the runner directory,
+  inspect ``du -sh _diag _work _temp`` for directories that exist.
+  Check the host quota and scratch allocation. Stop the listener when
+  idle and preserve needed logs and results before removing any
+  disposable files. The work directory may contain active checkouts.
+* **Works interactively but fails in Actions.** Compare the runner's
+  environment and scheduler checks with the workflow log. Check the
+  scratch links in :doc:`cicd_slurm_testing_architecture` and confirm
+  the compute node sees the same paths.
+
+See `GitHub runner diagnostics <https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/monitor-and-troubleshoot>`_
+and :doc:`github_page_cicd` for report publication failures.

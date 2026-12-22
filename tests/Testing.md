@@ -1,26 +1,22 @@
-# Testing Documentation
+# Testing LLM-GE
 
-## Before running tests
+Run commands from the repository root after `uv sync --locked --python 3.12`. **Plain pytest can start a model server or submit a Slurm job** through [conftest.py](conftest.py). `LLMGE_AUTO_START_SERVER=0` disables that startup hook. It leaves the tests themselves enabled.
 
-For cluster tests, run `uv run python -m src.slurm` from the repository root to generate local scripts. Prepare [Titanic data](../sota/Titanic/readme.md) for evaluation tests. By default pytest can launch a real server or submit a job. Setting `LLMGE_AUTO_START_SERVER=0` only disables automatic startup. Tests can still make live requests.
+## Offline syntax check
 
-## Overview
-We have created unit tests dedicated to core functionalities of LLMGE. The unit tests help to validate critical stages of the evolutionary pipeline
-such as the individual evaluation and the LLM-guided crossover. These tests help to ensure that the models being generate are valid Python
-containing a valid class and methods. And are producing FP/FN results during the evalution on the Titantic dataset. These tests are built using pytest and some tests will require you to be on the Pace Ice cluster where an LLM server can be started.
+```bash
+LLMGE_AUTO_START_SERVER=0 uv run --locked python -m pytest -q tests/test_individuals.py::test_individual_is_valid_python
+```
 
-## The Unit Tests
-### test_individuals.py
-This unit test focuses on the validity and evaluation on the individuals. Each individual will generate a python file, which contains the 'Model' with the required methods. The unit test will verify that each individual parses as valid python, containing the expected class structure, and produces bounded FP/FN results when evaluated by 'eval.py'.
+This parses the nine expected-valid fixtures without executing them. It needs no data or inference. For a direct check of training and scoring, run the [Titanic seed](../sota/Titanic/readme.md).
 
-### test_crossover.py
-Tests the LLM-guided crossover function on pairs of frozen individuals. Given gene x and gene y, 'llm_crossover.py' submits their differing code segments to the LLM server to generate a new crossed individual. The unit test checks that the crossover script runs successfully, produces an output file, and that the resulting crossed individual is valid Python containing a `Model` class with the right methods. Pairs are randomly sampled from all possible combinations of the frozen individuals.
+## Evaluation and integration
 
-## Prerequistes
-What is required before running:
-- The LLM server is started automatically when pytest starts. If `run_job_outputs/hostname.log` already points to a ready server, pytest reuses it.
-- On Pace Ice, pytest submits `run_job_outputs/launchers/server.sh` through Slurm without starting the island controller.
-- To disable automatic server startup for collection or non-LLM debugging, run with `LLMGE_AUTO_START_SERVER=0`.
+- [test_individuals.py](test_individuals.py) also exercises frozen models, expected failures, mutation, crossover and creation. Prepare Titanic data first. Generated candidates execute as Python and some tests require live inference.
+- [test_llm_inference.py](test_llm_inference.py) is a standalone example that loads a model directly when run as a script. It defines no pytest cases and can download large weights.
+- [test_benchmarks.py](test_benchmarks.py) compares mutation and crossover results to saved baselines. Use `-s` to read the comparisons. A passing test alone does not establish that quality improved.
+- For the cluster workflow, read the [Slurm test guide](../docs/source/cicd_slurm_testing_architecture.rst). Review resource requests before submitting anything.
 
-## Running the Tests
-uv run pytest tests/ -v
+**Known results-path mismatch.** The Titanic evaluator writes `sota/Titanic/results/`. Several fixture and benchmark checks look under `sota/Titanic/test_results/`. A missing result there can reflect a path mismatch even when the evaluator printed `job done`. Check the actual file and its timestamp before interpreting a result.
+
+For README, guide or docstring changes, run the [documentation checks](../docs/README.md).

@@ -57,16 +57,15 @@ if __name__ == '__main__':
     random.seed(args.random_seed)
     np.random.seed(args.random_seed)
 
-    # This is LLM Guided Code
-    # Import the module dynamically
+    # Import either the local seed or a module from the supplied variant directory.
     sys.path.append(args.variant_dir)
     model_module = importlib.import_module(args.model)
 
 
 
-    # this will get the gene id value 
+    # The bare seed module has no model_ suffix and uses the seed result file.
     try:
-        gene_id = args.model.split('model_')[1] # Causing an error
+        gene_id = args.model.split('model_')[1]
     except:
         gene_id = 'seed'
     save_dir = f'{args.save_dir}/{gene_id}' 
@@ -86,27 +85,13 @@ if __name__ == '__main__':
 
 
     matrix = sklearn.metrics.confusion_matrix(y_val, predictions)
-    # Print out FP, FN
+    # Rows are true labels and columns are predictions, ordered 0 then 1.
     print(matrix[0,1], matrix[1,0])
     fp_count = matrix[0,1]
     fn_count = matrix[1,0]
-    """
-    Count Total parameters in the Model
-    model.parameters() returns an iterable of all the model's parameter
-    """
+    # Keep the numeric row in the same order as the two fitness objectives.
     results_text = f"fp_count,fn_count\n{fp_count},{fn_count}"
 
-    """
-    This line formats the results into comma-separated string
-    fp_count: Number of false positives.
-    fn_count: Number of false negatives.
-    """
-
-    # Define Output Filename
-    """
-    Defines an Output Filename
-    gene_id is a unique identifier for the experiment or model.
-    """
     filename = os.path.abspath(f'results/{gene_id}_results.csv')
     
     dir_path = os.path.dirname(filename)

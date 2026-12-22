@@ -1,13 +1,7 @@
-"""
-LLMGE Individual Evaluation Tests
+"""Check frozen Titanic fixtures and live creation, mutation and crossover.
 
-Tests eval.py on 12 frozen individuals from a real LLMGE run.
-Each individual is evaluated and checked for valid output.
-
-No LLM server needed — just evaluates pre-generated models.
-
-Run:
-    uv run pytest tests/test_individuals.py -v
+For a syntax-only check without data or inference, see tests/Testing.md
+for the offline command and the server startup settings.
 """
 import os
 import ast
@@ -84,7 +78,7 @@ def test_individual_evaluates(gene_id):
         ['uv', 'run', 'python', EVAL_SCRIPT,
          '--model', model_name,
          '--variant_dir', INDIVIDUALS_DIR],
-        cwd=ROOT, capture_output=True, text=True, timeout=10000 # need to find more exact timeout value for different datasets this is going to be run on
+        cwd=ROOT, capture_output=True, text=True, timeout=10000
     )
 
     assert 'job done' in result.stdout.lower(), \
@@ -98,7 +92,7 @@ def test_individual_evaluates(gene_id):
     # Validate format and bounds
     with open(results_file) as f:
         lines = f.readlines()
-    # Skip header line and parse data line
+    # Read the last row, as the runner does.
     content = lines[-1].strip() 
     parts = content.split(',')
     assert len(parts) == 2, f"{gene_id}: expected 'FP,FN', got '{content}'"

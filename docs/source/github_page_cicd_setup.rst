@@ -1,83 +1,20 @@
-Guide for setting up Unit Testing UI
-====================================
+Build the documentation
+=======================
 
-Following the guide at: https://drive.google.com/drive/folders/1rBBtos9HKWPo1zWpU71wcISqkbQsKbjm?usp=sharing
+From the repository root, use Python 3.12 and uv. The project declares
+its dependencies in ``pyproject.toml``. Sphinx imports Python modules
+from this checkout to render the API reference.
 
-Report History Publishing Architecture
-======================================
+.. code-block:: bash
 
-Purpose
--------
+   uv sync --locked
+   uv run --locked python scripts/workflows/check_docs.py
+   uv run --locked python -m sphinx -E -W --keep-going -b html docs/source docs/build/html
 
-This workflow publishes CI test report history to GitHub Pages after the
-``Submit Slurm Job`` workflow completes. It collects the generated XML test
-report, optional documentation suggestions, run metadata, and stores them on
-the ``gh-pages`` branch so each CI run has a permanent report record.
+Open ``docs/build/html/index.html``. Check the changed pages and navigation.
+If an import fails, check the environment and the active configuration
+symlink. If a reference fails, check the document name in ``index.rst``.
+The build fails on warnings. Edit ``docs/source/`` and the Python
+docstrings directly. Leave generated HTML out of commits.
 
-Architecture Overview
----------------------
-
-::
-
-   Submit Slurm Job Workflow
-            |
-            v
-   Publish XML Report History Workflow
-            |
-            +--> Download junit-report artifact
-            |
-            +--> Download optional doc-suggestions artifact
-            |
-            +--> Collect run metadata
-            |
-            v
-   Create per-run folder in gh-pages
-            |
-            v
-   Update runs/runs_list.json
-            |
-            v
-   Commit and push to gh-pages
-            |
-            v
-   GitHub Pages report history
-
-Main Components
----------------
-
-Trigger
-   Runs automatically when the ``Submit Slurm Job`` workflow completes.
-
-Artifact Downloader
-   Uses the GitHub REST API to download the ``junit-report`` artifact and the
-   optional ``doc-suggestions`` artifact from the triggering workflow run.
-
-Metadata Collector
-   Records the run time, actor, run ID, run number, commit SHA, commit title,
-   commit message, Actions URL, and commit URL.
-
-Pages Publisher
-   Copies ``report.xml``, ``doc_suggestions.json``, and ``metadata.json`` into
-   a per-run directory under ``gh-pages/runs/``.
-
-Index Builder
-   Updates ``runs/runs_list.json`` so the report viewer can discover available
-   historical runs.
-
-Git Publisher
-   Commits and pushes the updated report history to the ``gh-pages`` branch.
-
-External Interactions
----------------------
-
-GitHub Actions
-   Provides the workflow completion event and run metadata.
-
-GitHub REST API
-   Provides access to artifacts from the completed workflow run.
-
-GitHub Pages
-   Hosts the historical report files from the ``gh-pages`` branch.
-
-Self-hosted Runner
-   Executes the publishing workflow.
+See :doc:`github_page_cicd` for the deployment conditions.

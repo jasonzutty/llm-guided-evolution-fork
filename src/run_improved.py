@@ -104,30 +104,11 @@ def update_ancestry(gene_id_child, gene_id_parent, ancestry, mutation_type=None,
     return ancestry
 
 def generate_template(PROB_EOT, GEN_COUNT, TOP_N_GENES, SOTA_ROOT, SEED_NETWORK, ROOT_DIR, llm_model):
-    """
-    Generates a template based on given probabilities and gene information.
-    
-    Parameters
-    ----------
-    PROB_EOT: float
-        Probability for End of Tree (EoT) operation.
-    GEN_COUNT: 
-        Current generation count.
-    TOP_N_GENES: list
-        List of top N genes.
-    SOTA_ROOT: 
-        Directory path for state-of-the-art root.
-    SEED_NETWORK: 
-        Seed network file path.
-    ROOT_DIR: 
-        Root directory for templates.
-    
-    Returns
-    -------
-    template_txt : str
-        The template text for the mutation
-    mutation_type : str
-        The type of mutation generated
+    """Return the mutation prompt and its source label.
+
+    After generation zero, Evolution of Thought (EoT) can compare a top
+    candidate with the seed. Ordinary prompts use the selected template
+    group plus the shared rules. Both paths leave a slot for the code.
     """
     if (PROB_EOT > np.random.uniform()) and (GEN_COUNT > 0):
         print("\t‣ EoT")
@@ -286,9 +267,10 @@ def wait_for_llm_server(timeout=3600, check_interval=10):
     return False
 
 def submit_bash(file_path, **kwargs):
-    """ This should be general for subbing anything and returning:
-        successful_sub_flag 
-        job_id
+    """Return success, Slurm job ID and captured local output after submission.
+
+    Local runs return output instead of a job ID. A failed server check
+    returns false with neither a job ID nor output.
     """
     if not wait_for_llm_server():
         return False, None, None
@@ -303,7 +285,6 @@ def submit_bash(file_path, **kwargs):
         successful_sub_flag = True
     elif result.returncode == 0:
         print("\t‣ Output:", result.stdout.strip(), flush=True)
-        # print("\t‣ Script Submitted Successfully.\n\t‣ Output:", result.stdout.strip(), flush=True)
         successful_sub_flag = True
         job_id = result.stdout.split('job ')[-1].strip()
     else:
@@ -313,15 +294,7 @@ def submit_bash(file_path, **kwargs):
     return successful_sub_flag, job_id, local_output
 
 def check_contents_for_error(contents):
-    """
-    Checks the output of a job for any signs of error.
-
-    Parameters:
-    contents (str): output of job to check for error
-
-    Returns:
-    bool: True if job completed successfully, False if error, None if neither.  
-    """
+    """Return true on completion, false on a recognized failure and None while pending."""
     contents_lower = contents.lower()
     # Check for explicit error indicators
     if "traceback" in contents_lower or "slurmstepd: error" in contents_lower:
@@ -343,20 +316,10 @@ def check_contents_for_error(contents):
     return None
         
 def check4job_completion(job_id, local_output=None, check_interval=60, timeout=3600*30, extension=""):
-    """
-    Check for the completion of a job by searching for its output file and scanning for errors.
-    Parameters
-    ----------
-    job_id : str 
-        The job ID to check.
-    check_interval : int
-        Time in seconds between checks.
-    timeout: int
-        Maximum time in seconds to wait for job completion.
-    Returns
-    -------
-    state: bool
-        True if job completed successfully, False otherwise
+    """Inspect local output or poll the Slurm log in the specified subdirectory.
+
+    The check interval and timeout are in seconds. Local output must have
+    a terminal status. Polling returns false on timeout.
     """
     if local_output is not None:
         state = check_contents_for_error(local_output)
@@ -391,7 +354,7 @@ def check4job_completion(job_id, local_output=None, check_interval=60, timeout=3
 def generate_random_string(length=20):
     # Define the characters that can be used in the string
     characters = string.ascii_letters + string.digits
-    # Generate a random strconing of specified length
+    # Prefix the random suffix so the identifier starts with a letter.
     random_string = ''.join(random.choice(characters) for i in range(length))
     random_string = 'xXx'+random_string
     return random_string
@@ -401,7 +364,7 @@ def create_individual(container, llm_model, temp_min=0.05, temp_max=0.4):
     out_dir = os.path.join(OUTPUT_DIR, str(GENERATION))
     config = load_yaml()
     gene_id = generate_random_string(length=24)
-    # Select prompte and temp
+    # Sample a generation temperature for the seed mutation.
     temperature = round(random.uniform(temp_min, temp_max), 2)
     # Assign a file path and name for the model creation bash
     file_path = os.path.join(out_dir, f'{gene_id}.sh')
@@ -480,7 +443,7 @@ def submit_run(gene_id):
 
 def evalModel(individual):
     gene_id = individual[0]
-    # Initially, we don't have a fitness value
+    # Fitness is collected asynchronously by check_and_update_fitness.
     return None
 
 def check4model2run(gene_id):
@@ -533,28 +496,24 @@ def check4results(gene_id):
     job_done = check4error(gene_id)
     if job_done is True:
         out_dir = os.path.join(OUTPUT_DIR, str(GENERATION))
-        # The job saves the model results to a file f'{gene_id}_results.csv'
-        # results_path = os.path.join(out_dir, f'{gene_id}_results.csv')
+        # Evaluators publish scores under the problem directory.
         results_path = f'{SOTA_ROOT}/results/{gene_id}_results.csv'
         with open(results_path, 'r') as file:
             lines = file.readlines()
-        # Skip header line (first line) and parse data line (second line)
+        # The final row must be numeric, even if the file includes a header.
         results = lines[-1].strip() if len(lines) > 1 else lines[0].strip()
         results = results.split(',')
         fitness = [float(r.strip()) for r in results]
-        # TODO: get all features later
+        # Objective order follows FITNESS_WEIGHTS.
         fitness = [fitness[i] for i in range(len(FITNESS_WEIGHTS))]
         fitness = tuple(fitness)
         
         GLOBAL_DATA[gene_id]['status'] = 'completed'
         GLOBAL_DATA[gene_id]['fitness'] = fitness
-        # print(f'Model from Gene: {gene_id} Evaluated')
     elif job_done is False:
         GLOBAL_DATA[gene_id]['status'] = 'completed'
         GLOBAL_DATA[gene_id]['fitness'] = INVALID_FITNESS_MAX
-        # print(f'Model from Gene: {gene_id} Failed to Run')
     else:
-        # print('Job Has Not Finished Running Yet...', flush=True)
         pass
 
 def cancel_eval_job(gene_id, reason):
@@ -570,19 +529,12 @@ def cancel_eval_job(gene_id, reason):
         print(f"\t☠ Failed to cancel eval job {job_id} for {gene_id}: {stderr}", flush=True)
 
 def check_and_update_fitness(population, timeout=EVAL_NO_PROGRESS_TIMEOUT_SECONDS, loop_delay=60):
-    """ This function submits jobs and then if submitted it checks for four possibilities.
-    
-    timeout: (int): seconds without an evaluation result before the model job is killed
-    loop_delay (int): seconds until iterating over the jobs
-    
-    for a job four are four possibilities:
-        ‣ The Model for Gene: {gene_id} Failed to Run
-        ‣ The Model for Gene: {gene_id} Completed Successfully!
-        
-        ‣ Still Waiting On: Gene: {gene_id}
-        ‣ Timeout for gene ID {gene_id}
+    """Poll candidate creation and evaluation, reusing completed results.
+
+    Times are in seconds. The timeout runs from evaluation submission
+    when available, otherwise from the initial job start. Failures and
+    timeouts receive invalid fitness. Pending jobs use a separate sentinel.
     """
-    # Set a timeout for each job
     box_print("SUBMITTING MODELS CREATED BY LLM")
     count = 0
     while True:
@@ -599,10 +551,8 @@ def check_and_update_fitness(population, timeout=EVAL_NO_PROGRESS_TIMEOUT_SECOND
                 ind.fitness.values = INVALID_FITNESS_MAX # Max error
                 GLOBAL_DATA[gene_id]['status'] == "completed"      
             if ind.fitness.values == PLACEHOLDER_FITNESS:  # If fitness not assigned
-                # check for gene_id_model.txt file
+                # Submit evaluation only once the generated module exists.
                 if GLOBAL_DATA[gene_id]['status'] == 'subbed file':
-                    # here we generate/sub the model file
-                    # also we assign GLOBAL_DATA[gene_id]['status'] = 'running eval' in check4model2run
                     check4model2run(gene_id) 
                 if GLOBAL_DATA[gene_id]['status'] == 'running eval':
                     print(f'Checking the Results for Gene: {gene_id}')
@@ -615,7 +565,7 @@ def check_and_update_fitness(population, timeout=EVAL_NO_PROGRESS_TIMEOUT_SECOND
                 
                 if GLOBAL_DATA[gene_id]['status'] == "completed":
                     # Process results and assign fitness
-                    fitness_tuple = GLOBAL_DATA[gene_id]['fitness']  # Implement this function
+                    fitness_tuple = GLOBAL_DATA[gene_id]['fitness']
                     ind.fitness.values = fitness_tuple
                 elif time.time() - GLOBAL_DATA[gene_id].get('eval_start_time', GLOBAL_DATA[gene_id]['start_time']) > timeout:
                     print(f"Timeout for gene ID {gene_id} after {timeout} seconds without evaluation result")
@@ -641,25 +591,10 @@ def check_and_update_fitness(population, timeout=EVAL_NO_PROGRESS_TIMEOUT_SECOND
         count+=1
         
 def update_individual(ind, new_gene_id, old_gene_id=None, process_success=True, process_type='Mutation'):
-    """
-    Update an individual based on the success or failure of a process.
-    
-    Parameters
-    ----------
-    ind: 
-        The individual to be updated.
-    new_gene_id: 
-        The new gene ID to be assigned to the individual.
-    old_gene_id: optional, default=None 
-        The old gene ID to be removed from GLOBAL_DATA. Optional.
-    process_success: bool, optional, default=True
-        Flag indicating if the process was successful. Default is True.
-    process_type: str
-        Type of process ('Mutation', 'Mating', etc.). Default is 'Mutation'.
-    Returns
-    -------
-    ind:
-        Updated individual
+    """Return the new individual on success or restore the parent ID on failure.
+
+    Restoring the ID creates a fresh individual. This function does not
+    recover the parent's fitness from history.
     """
     operation = 'Mutated' if process_type == 'Mutation' else 'Mated'
 
@@ -679,7 +614,6 @@ def update_individual(ind, new_gene_id, old_gene_id=None, process_success=True, 
 
     return ind
 
-# TODO: I need to cycle through by the job id to match the sub order
 def delayed_mate_check(offspring):
     if DELAYED_CHECK is True:
         for individual in offspring:
@@ -838,24 +772,15 @@ def customCrossover(ind1, ind2, llm_model):
     return offspring1, offspring2
 
 def customMutation(individual, llm_model, indpb, temp_min=0.02, temp_max=0.35):
-    """
-    Custom mutation function that randomly changes the temperature parameter of the individual's task and assigns a new ID.
-    Parameters
-    ----------
-    individual: list 
-        The individual to be mutated
-    indpb: float 
-        The probability of mutating each gene
-    Returns
-    -------
-    individual:
-        The mutated individual
+    """Submit a mutation of the parent module at a sampled temperature.
+
+    The evolution loop applies mutation_probability before calling this
+    function. The registered indpb argument is unused. With delayed checks,
+    the new ID is provisional until the job is checked.
     """
     print('customMutation, llm_model:', llm_model)
 
     global DELAYED_CHECK
-    # Check if mutation occurs (based on the mutation probability)
-    # if random.random() < indpb: # TODO: connect this to temp
     config = load_yaml()
     old_gene_id = individual[0]
     # Generate a new gene ID
@@ -872,9 +797,7 @@ def customMutation(individual, llm_model, indpb, temp_min=0.02, temp_max=0.35):
                                               job_name="mutation_operation",
                                               top_p=0.1, llm_model=llm_model, temperature=temperature)
     
-    # Update the individual with the new gene ID
-    # individual[0] = new_gene_id
-    # Update the global data with the new task
+    # Track the pending candidate separately from its parent.
     GLOBAL_DATA[new_gene_id] = {'sub_flag':successful_sub_flag, 'job_id':job_id, 
                                 'status':'subbed file', 'fitness':None, 'start_time':time.time()}
     
@@ -1001,7 +924,8 @@ def load_checkpoint(folder_name="checkpoints", checkpoint_file=None, global_path
     return population_data, start_gen, global_data
 
 def true_nsga2(pop, k):
-    pop = tools.selNSGA2(pop, len(pop)) # 10 diff
+    """Order by NSGA-II and assign crowding before DCD tournaments in groups of four."""
+    pop = tools.selNSGA2(pop, len(pop))
     k = k // 4 * 4
     pop = k * pop
     new_pop = tools.selTournamentDCD(pop, k) # mults of 4
@@ -1024,9 +948,6 @@ toolbox.register("mate", customCrossover)
 toolbox.register("mutate", customMutation, indpb=0.2)
 toolbox.register("select", true_nsga2)
 
-# TODO: start using percent diff of train acc vs val test acc as an over fitt metric 
-
-# 40398682
 GEN_COUNT = -1
 TOP_N_GENES = None
 LINKED_GENES = {}
@@ -1091,14 +1012,10 @@ if __name__ == "__main__":
         box_print(f"STARTING GENERATION: {gen}", new_line_end=False)
         print_population(population, GLOBAL_DATA)
         box_print(f"Invalid Removal", print_bbox_len=60, new_line_end=False)
-        # Remove individuals with placeholder fitness
+        # Exclude failed evaluations before selecting parents.
         population = [ind for ind in population if ind.fitness.values != INVALID_FITNESS_MAX]
 
-        '''
-        IF POPULATION IS LESS THAN NUM_ELITE INDIVIDUALS, GENERATE MORE FROM SCRATCH
-         * todo: clean up this code/consolidate with previous code *
-        '''
-
+        # Rebuild the population if there are too few survivors to select elites.
         box_print("CURRENT POPULATION SIZE:", len(population))
         while len(population) < num_elites:
             print("MINIMUM NUMBER OF IND NOT ACHIEVED, TRYING AGAIN")
@@ -1118,10 +1035,8 @@ if __name__ == "__main__":
             box_print("CURRENT POPULATION SIZE:", len(population))
 
         print_population(population, GLOBAL_DATA)
-        # Select the next generation's parents
+        # Preserve SPEA2 elites separately from parents undergoing variation.
         box_print(f"Selection", print_bbox_len=60, new_line_end=False)
-        # These bypass the mutation and cross-over so we dont lose them
-
         elites = tools.selSPEA2(population, num_elites)
         
         # Select the next generation's parents
@@ -1166,7 +1081,7 @@ if __name__ == "__main__":
         offspring = delayed_mutate_check(offspring)
         print_population(offspring, GLOBAL_DATA)
         
-        # Add elites back to offspring. Usually before the mute and cross but in this case we save them
+        # Restore unchanged elites after variation.
         offspring.extend(elites)
         # After merging the offspring and the elites
         offspring = remove_duplicates(offspring)
@@ -1175,13 +1090,8 @@ if __name__ == "__main__":
         for k in elites_keys:
             if k in GLOBAL_DATA_HIST.keys():
                 GLOBAL_DATA[k] = GLOBAL_DATA_HIST[k]
-            """
-            GLOBAL_DATA should have the job information and fitness values
-            When it hits the below in check_and_update_fitness it will load the results from the dict 
-                if GLOBAL_DATA[gene_id]['status'] == "completed":
-            """
-           
-        # Evaluate the individuals with an invalid fitness
+
+        # Completed entries can recover scores from GLOBAL_DATA during polling.
         invalid_ind = [ind for ind in offspring if not ind.fitness.valid]
         fitnesses = map(toolbox.evaluate, invalid_ind)
 

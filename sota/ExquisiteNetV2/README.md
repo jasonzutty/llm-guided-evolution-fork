@@ -1,3 +1,5 @@
+> **Upstream research reference.** This CIFAR-10 experiment predates the active [Titanic example](../Titanic/readme.md). The commands and reported results below describe the original project.
+
 
 
 

@@ -28,10 +28,7 @@ command -v uv >/dev/null 2>&1 || { echo "uv is not installed or not on PATH"; ex
 # Sync dependencies from pyproject.toml / uv.lock
 uv sync
 
-# Run tests inside the uv-managed environment and generate JUnit XML
-#v run pytest tests/test_*.py --junitxml=tests/results/report.xml
-
-#Added -v and the capture option  for verbose output and to allow print statement from benchmark test to display in xml report and slurm output
+# Stream test output and write the JUnit report for the upload workflow.
 uv run pytest tests/ -v --capture=tee-sys --junitxml=tests/results/report.xml
 
 echo "==== SLURM JOB END ===="

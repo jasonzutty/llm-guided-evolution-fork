@@ -56,7 +56,7 @@ sota/ExquisiteNetV2/cifar-10-python/
 *.code-workspace
 mujoco_rl_output
 previous_runs
-# Legacy generated files may still exist in student checkouts.
+# Legacy generated files may still exist in older checkouts.
 /run.sh
 /server.sh
 /island_controller.sbatch

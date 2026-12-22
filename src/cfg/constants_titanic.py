@@ -12,6 +12,7 @@ SLURM_CONFIG_DIR = os.getenv(
     os.path.join(ROOT_DIR, "scripts", "slurm"),
 )
 CLUSTER = os.getenv("LLMGE_CLUSTER", "pace-ice")
+# Legacy lowercase path. Titanic scripts use data/ under SOTA_ROOT.
 DATA_PATH = os.path.join(ROOT_DIR, "sota/titanic/data")
 SOTA_ROOT = os.getenv("LLMGE_SOTA_ROOT", sota_root)
 SEED_NETWORK = os.getenv(
@@ -19,7 +20,7 @@ SEED_NETWORK = os.getenv(
     os.path.join(SOTA_ROOT, "model.py"),
 )
 MODEL = "model"
-# Path to local LLM model path used by server.py for LLM operations
+# The separate inference server must be able to read these model weights.
 MODEL_PATH = "/storage/ice-shared/vip-vvk/llm_storage/meta-llama/Llama-3.3-70B-Instruct/"
 VARIANT_DIR = os.path.join(SOTA_ROOT, "models/llmge_models") 
 TRAIN_FILE = os.path.join(SOTA_ROOT, "eval.py") 
@@ -33,7 +34,7 @@ SLURM_OUTPUT_PATH = "run_job_outputs/"
 DEFAULT_PROMPT_GROUP = "FixedPrompts"
 PROMPTS = f"templates/{DEFAULT_PROMPT_GROUP}/**/*.txt"
 
-# TODO: Adding this here, I think it's supposed to parse from the command line
+# Default runner output directory and inference service port.
 OUTPUT_DIR = "titanic_test"
 PORT = int(os.getenv("LLMGE_PORT", "8137"))
 
@@ -91,6 +92,7 @@ else:
 
 INFERENCE_SUBMISSION = False
 
+# Job submission is independent of LOCAL_LLM, which controls inference routing.
 LOCAL = os.getenv("LOCAL", "false").lower() in ("true", "1", "yes")
 if LOCAL:
     RUN_COMMAND = 'bash'
@@ -126,18 +128,14 @@ PROB_QC = 0.0
 PROB_EOT = 0.25
 num_generations = 5 # Number of generations
 start_population_size = 32  # Starting population size
-# start_population_size = 144   # Size of the population 124=72
-#population_size = 44 # with cx_prob (0.25) and mute_prob (0.7) you get about %50 successful turnover
-population_size = 32 # with cx_prob (0.25) and mute_prob (0.7) you get about %50 successful turnover
+population_size = 32
 crossover_probability = 0.35  # Probability of mating two individuals
 mutation_probability = 0.8 # Probability of mutating an individual
 num_elites = 8
 hof_size = 100
 max_gen_attempts = 5
 migration_gen = 5
-"""
-Misc. Non-sense
-"""
+# Console banner.
 DNA_TXT = """
 ⠀⠀⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ⠀⠀⣿⡇⠀⠀⠀⠀⠀⠀⠀⢀⣠⣤⣶⣶⠶⣶⣄⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀

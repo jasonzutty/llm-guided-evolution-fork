@@ -6,7 +6,8 @@ if ! command -v uv >/dev/null 2>&1; then
   export PATH="$HOME/.local/bin:$PATH"
 fi
 
-uv sync
-uv run sphinx-build -M html docs/source/ docs/build
+uv sync --locked
+uv run --locked python scripts/workflows/check_docs.py
+uv run --locked python -m sphinx -E -W --keep-going -b html docs/source docs/build/html
 
 echo "Built docs at docs/build/html"

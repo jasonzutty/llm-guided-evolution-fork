@@ -51,16 +51,7 @@ def submit_run(tempFile, text):
     return job_id
     
 def check_contents_for_error(contents):
-    """
-    Checks the output of a job for any signs of error.
-
-    Parameters:
-    contents (str): output of job to check for error
-
-    Returns:
-    bool: True if job completed successfully, False if error, None if neither.  
-    """
-
+    """Recognize island errors and the end-of-era marker, returning None while pending."""
     # Check for error indicators in the file
     if "traceback" in contents.lower() or "slurmstepd: error" in contents.lower():
         print("\t☠ Error Found in LLM Job Output.", flush=True)
@@ -72,18 +63,11 @@ def check_contents_for_error(contents):
         return None
 
 def check4job_completion(job_id, local_output=None, check_interval=60, timeout=3600*30):
+    """Check an island report for the end of an era or a job error.
+
+    Return None for a missing job ID and false for an error or timeout.
+    Polling intervals and the timeout are in seconds.
     """
-    Check for the completion of a job by searching for its output file and scanning for errors.
-
-    Parameters:
-    job_id (str): The job ID to check.
-    check_interval (int): Time in seconds between checks.
-    timeout (int): Maximum time in seconds to wait for job completion.
-
-    Returns:
-    bool: True if job completed successfully, False otherwise.
-    """
-
     if not job_id:
         print("Checking for job completion: job_id is None")
         return None
@@ -127,8 +111,8 @@ def unpackIslands(island_specs, checkpoints) -> list[Island]:
 
     Parameters
     ----------
-    num_islands : int
-        The number of islands to unpack.
+    island_specs : list of tuples
+        Model and prompt group pairs used to locate the island checkpoints.
     checkpoints : str
         The path to the checkpoints directory.
 
@@ -201,8 +185,8 @@ def migrateIslands(topology, island_specs, checkpoints, gen):
     ----------
     topology : Topology
         The graph topology defining the migration pattern.
-    num_islands : int
-        The number of islands involved in the migration.
+    island_specs : list of tuples
+        Model and prompt group pairs used to locate the island checkpoints.
     checkpoints : str
         The path to the checkpoints directory.
     gen : int
@@ -224,20 +208,7 @@ def migrateIslands(topology, island_specs, checkpoints, gen):
 
 
 def get_generation(global_path):
-    """
-    Scans the directory at global_path for checkpoint .pkl files and returns
-    the highest generation number found.
-
-    Parameters
-    ----------
-    global_path : str
-        The path to the directory containing checkpoint files.
-
-    Returns
-    -------
-    int
-        The highest generation number found, or 1 if none found.
-    """
+    """Return the highest global generation number, defaulting to one."""
     if not os.path.isdir(global_path):
         return 1
 

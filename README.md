@@ -1,94 +1,84 @@
-## Guided Evolution:
+# LLM Guided Evolution
 
-<p align="left">
-  <img src="./docs/assets/header.png" alt="">
-</p>
-<br>
+![Guided Evolution](docs/assets/header.png)
 
-### Introduction:
-______
+LLM Guided Evolution (LLM-GE) is a research framework for using large language models to guide evolutionary search. **What would you like to evolve, and how will you tell if it improved?** A candidate might be a neural network architecture, a control policy, or a natural-language prompt.
 
-In the ever-evolving domain of machine learning, the convergence of human cognitive skills and automated algorithms is entering a pivotal junction. This paper introduces “Guided Evolution” (GE), a novel framework that combines the human-like expertise of Large Language Models (LLMs) with the robust capabilities of Neural Architecture Search (NAS) through genetic algorithms. This innovative fusion advances automated machine learning, elevating traditional NAS by integrating a more insightful, intelligently guided evolutionary process.
+The original work explored neural architecture search. Researchers have since used LLM-GE to study both the solutions that emerge and the search process itself. For example, if two automated judges disagree about the same response, does the choice of judge change which prompts survive?
 
-Central to this framework is our  “Evolution of Thought” (EoT) technique, which extends and refines concepts like Zero-Shot Chain-of-Thought, Automated Chain-of-Thought, and Tree-of-Thought. These methodologies aim to improve the reasoning capabilities of LLMs. EoT takes a unique step forward by enabling LLMs to receive result-driven feedback, empowering them to make informed improvements based on the performance of their prior code augmentations, a significant advancement in intelligent automated machine learning.
+## How guided evolution works
 
-EoT catalyzes LLMs to introspect and fine-tune suggestions based on past iterations, creating a self-enhancing feedback loop that fine-tunes architectural evolution. At the same, GE maintains essential genetic diversity for evolutionary algorithms while injecting human-like expertise and creativity into the evolutionary framework. Building from the insights of Ma et al. \cite{ma2023conceptual}, our Guided Evolutionary framework is further enhanced by a Character Role Play (CRP) technique, to markedly increase the feasibility, usefulness and creativity of ideas engendered by the LLM. 
+1. **Represent a solution.** Start with a seed or an initial population. Decide what can change and what every candidate must preserve.
+2. **Generate variation.** An LLM can propose a change to one parent (mutation) or combine ideas from two parents (crossover).
+3. **Evaluate candidates.** Measure each candidate on the same task. Multiple objectives let you study trade-offs, such as reducing one type of classification error at the expense of another.
+4. **Select and repeat.** Use the scores to choose survivors and parents for the next generation. Compare progress against the seed and track how much diversity remains.
 
-The effectiveness of the Guided Evolution (GE) framework is showcased in the evolution of the ExquisiteNetV2 model. This evolution, initiated with a State-Of-The-Art (SOTA) seed model, not only demonstrates the capacity of LLMs to build upon and enhance SOTA models in collaboration with human expertise but also underscores their autonomous model design. This case study illustrates the framework's self-sufficient ability to generate improved model variants, emphasizing the burgeoning impact of LLMs in redefining traditional model design pipelines, a step towards models that independently evolve and refine their architectures. 
+In this repository, [Evolution of Thought](templates/EoT/EoT.txt) can also feed examples of earlier changes back into the LLM. The [runner](src/run_improved.py) pairs a segment from a high-ranking candidate with the corresponding seed segment to guide a later mutation.
 
-______
+## Research applications
 
-### Getting started
+| Research problem | What changes across generations? | How is it evaluated? | Where to look |
+| --- | --- | --- | --- |
+| Titanic classification | A classifier | Count false positives and false negatives separately | [Default local example](sota/Titanic/readme.md) |
+| MuJoCo locomotion | A policy network and PPO training settings | Run the trained policy in simulation and measure episode rewards | [Experimental policy](sota/MujocoRL/network.py) and [evaluator](sota/MujocoRL/eval.py) |
+| Jailbreaking research | The text of a prompt | Give the prompt to a target model and have judges assess the resulting responses | [Jailbreaking team’s fork](https://github.com/25DanielG/llm-guided-evolution-jailbreak) |
 
-Start with the [Titanic seed evaluation](sota/Titanic/readme.md) on a CPU. It needs local data and runs without an inference server.
+Prompts play two different roles here. In Titanic, a [prompt template](templates/README.md) tells the LLM how to change a classifier. In the jailbreaking team's experiments, **the prompt itself is the candidate**. Its fitness depends on the responses it elicits. That experiment uses a separate fork.
 
-| Task | Where to look |
+## Getting started
+
+### Choose a starting point
+
+- **Learn the workflow.** Run the local checks below, then trace one score from the [Titanic evaluator](sota/Titanic/eval.py) to `check4results` in the [evolution loop](src/run_improved.py).
+- **Study the search algorithm.** Follow [mutation](src/llm_mutation.py), [crossover](src/llm_crossover.py) and [selection](src/run_improved.py). To compare two methods, hold the initial population, evaluation cases and evaluation budget fixed.
+- **Bring a new problem.** Sketch one candidate, one allowed change and a repeatable way to score it. Read the [integration guide](docs/source/seed_algorithms.rst) to see which parts you can reuse. This checkout's operators edit marked sections of Python files. Other representations may need different operators and evaluation logic.
+
+### Check the local environment
+
+Start in the repository root with [uv](https://docs.astral.sh/uv/) and Python 3.12. The initial sync can download large dependencies. This check parses sample programs without a dataset, GPU, inference server or Slurm job.
+
+```bash
+uv sync --locked --python 3.12
+LLMGE_AUTO_START_SERVER=0 uv run --locked python -m pytest -q tests/test_individuals.py::test_individual_is_valid_python
+```
+
+### Score the Titanic seed on a CPU
+
+The active [configuration](src/cfg/constants.py) selects Titanic. This example exercises the evaluation step without running evolution. Put the authorized Titanic competition training file at `sota/Titanic/data/train.csv`. See the [data instructions](sota/Titanic/readme.md) for the Kaggle helper. Run these commands from the repository root.
+
+```bash
+cd sota/Titanic
+uv run --locked python preprocess.py
+uv run --locked python eval.py
+cat results/seed_results.csv
+cd ../..
+```
+
+Expect a CSV headed `fp_count,fn_count` and one row of counts. Rerunning replaces the seed results. Both counts are minimized. If a variant makes fewer false positives but more false negatives, neither candidate wins on both objectives. That is the trade-off the search has to manage.
+
+## Before running evolution
+
+- Check [the seed and evaluator contract](docs/source/seed_algorithms.rst) and [prompt selection](templates/README.md). The runner executes generated Python. Use an isolated environment with limited permissions.
+- `LOCAL` controls evaluation job launch. The Titanic default uses `sbatch`. Setting `LOCAL=true` selects Bash. `LOCAL_LLM` separately controls inference routing. By default the client reads `run_job_outputs/hostname.log` to contact a separate server on port 8137 (override with `LLMGE_PORT`).
+- The [server](src/server.py) requires CUDA and uses a cluster model path. Check model access, hardware, hostname and port before running. Switching off `LOCAL_LLM` selects model-specific code paths. Hosted inference support varies by provider.
+- At Georgia Tech, follow the [Slurm guide](scripts/slurm/SETUP.md) to render and review launchers before submitting. The default server launcher also submits an [island controller](docs/source/island_migration.rst).
+
+## Find your next task
+
+| Task | Start here |
 | --- | --- |
-| Explore the evolution loop and operators | [src/](src/) |
-| Choose a problem and its evaluator | [sota/](sota/) |
-| Edit prompts | [templates/](templates/) |
-| Prepare a cluster run | [scripts/slurm/](scripts/slurm/SETUP.md) |
-| Compare completed runs | [analysis/](analysis/PIPELINE.md) |
+| Explore the original CIFAR-10 work | [ExquisiteNetV2](sota/ExquisiteNetV2/README.md) |
+| Investigate point cloud experiments | [Point cloud status](docs/source/point_cloud.rst) and [historical walkthrough](docs/archive/point_cloud.rst) |
+| Inspect completed runs | [Analysis pipeline](analysis/PIPELINE.md) |
+| Run tests or diagnose CI | [Tests](tests/Testing.md), [PACE runner setup](docs/source/github_actions_runner.rst) and [workflows](.github/workflows/) |
+| Contribute a change | [Contributing guidance](AGENTS.md) and [documentation checks](docs/README.md) |
 
-Run commands from the repository root. Use Python module names for the engine (`src.run_improved`), island controller (`src.islands_wrapper`) and inference service (`src.server:app`).
+Workflow triggers and permissions live in `.github/workflows/`. Update the matching [shell scripts](scripts/workflows/) when changing workflow behavior.
 
-For PACE, regenerate launchers after moving a checkout or changing profiles with `uv run python -m src.slurm`. Review the generated files in `run_job_outputs/launchers/` before submitting jobs. Scripts left in the root by older versions are stale.
+Keep comments, docstrings and guides aligned with behavior in the same change. Report which examples you verified and any limitations.
 
-Read [the testing notes](tests/Testing.md) before running pytest. Default test startup can submit a job.
+## Research background
 
-#### CIFAR-10 example
+[LLM Guided Evolution – The Automation of Models Advancing Models](docs/assets/paper/LLM_Guided_Evolution___The_Automation_of_Models_Advancing_Models.pdf) describes the original research. The animation below shows an earlier [ExquisiteNetV2](https://github.com/shyhyawJou/ExquisiteNetV2) experiment. See also [DeepMind’s AlphaEvolve overview](https://deepmind.google/discover/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/).
 
-This code utilizes [ExquisiteNetV2](https://github.com/shyhyawJou/ExquisiteNetV2) which is copied into the sota directory.
-
-Dependencies are managed through pyproject.toml. This package can be installed with pip install . or interacted with through tools such as uv
-
-Then follow the instructions to prepare the CIFAR10 dataset in the [ExquisiteNetV2 README](./sota/ExquisiteNetV2/README.md)
-
-This code has been tested on Python 3.12
-
-If you wish to use features with Google's Gemini, please follow the instructions for [Setting Up an API Key](https://ai.google.dev/gemini-api/docs/api-key)
-
-### GitHub Actions Workflows
-
-GitHub Actions workflow files in `.github/workflows/` are intentionally thin wrappers. The shell logic they run lives in `scripts/workflows/` so CI behavior can be tested and updated outside YAML:
-
-- `.github/workflows/python-app.yml` runs `scripts/workflows/python_app_no_lint.sh`
-- `.github/workflows/sphinx-deploy.yml` runs `scripts/workflows/sphinx_deploy.sh`
-- `.github/workflows/llmge_slurm.yml` runs `scripts/workflows/llmge_slurm.sh`
-- `.github/workflows/upload_test_report.yml` runs `scripts/workflows/upload_test_report.sh`
-
-When changing CI behavior, update the matching script in `scripts/workflows/` first and keep the YAML focused on triggers, permissions, runner selection, artifacts, and deployment.
-
-______
-
-______
-
-### Autonomous Model Evolution:
-
-#### ExqusiteNetV2
-<p align="center">
-  <img src="./docs/assets/ge_run1.gif" alt="">
-</p>
-
-______
-
-### Paper
-
-[LLM Guided Evolution - The Automation of Models Advancing Models](./docs/assets/paper/LLM_Guided_Evolution___The_Automation_of_Models_Advancing_Models.pdf)
-
-
-### Cited by DeepMind **AlphaEvolve**
-
-DeepMind’s agent **AlphaEvolve** references our *LLM-Guided Evolution* framework as prior work (see reference \[72\] in the white-paper). 
-
-AlphaEvolve shares the GE concept of letting an LLM propose, mutate, and test code and scales it to discover state-of-the-art algorithms across mathematics, scheduling, and hardware design.
-
-We’re proud that the concepts first open-sourced here are now being implemented in frontier research at Google DeepMind.  
-Read the white-paper below:
-
-<p align="left">
-  <a href="https://deepmind.google/discover/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/">
-    <img src="https://upload.wikimedia.org/wikipedia/commons/d/dc/Google_DeepMind_logo.svg" alt="DeepMind logo" width="250" style="height:auto;">
-  </a>
-</p>
-<br>
+![Evolution of an ExquisiteNetV2 model](docs/assets/ge_run1.gif)
