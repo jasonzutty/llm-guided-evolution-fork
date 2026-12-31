@@ -63,6 +63,21 @@ for errors and completion and assigns invalid fitness on detected
 failure. A success message with a missing or malformed CSV can break
 result collection.
 
+On a fresh run or restart, the runner excludes failed evaluations before
+choosing elites and parents. It keeps up to ``num_elites`` valid candidates
+and selects ``population_size`` parents for variation. Each tournament
+draws two different candidates and compares dominance, then NSGA-II
+crowding distance, breaking ties at random. All candidates are eligible
+again in the next tournament.
+
+For example, three valid candidates can fill eight parent slots. The
+runner skips crossover between copies of the same gene and applies the
+configured mutation probability to each copy, even with a single parent.
+Repeated IDs are collapsed after variation, so eight slots do not guarantee
+eight new candidates. With no valid parents, the runner tries one extra
+batch of ``start_population_size`` candidates and stops with an error if
+that batch also fails.
+
 Within a run, the runner reuses completed scores by gene ID. If selection
 chooses a parent twice, changing one copy clears only that copy's fitness.
 The unchanged copy keeps its score. A failed mutation or crossover restores
