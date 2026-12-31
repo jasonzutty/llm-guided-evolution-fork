@@ -30,7 +30,7 @@ Prompts play two different roles here. In Titanic, a [prompt template](templates
 ### Choose a starting point
 
 - **Learn the workflow.** Run the local checks below, then trace one score from the [Titanic evaluator](sota/Titanic/eval.py) to `check4results` in the [evolution loop](src/run_improved.py).
-- **Study the search algorithm.** Follow [mutation](src/llm_mutation.py), [crossover](src/llm_crossover.py) and [selection](src/run_improved.py). To compare two methods, hold the initial population, evaluation cases and evaluation budget fixed.
+- **Study the search algorithm.** Follow [mutation](src/llm_mutation.py), [crossover](src/llm_crossover.py) and [parent selection](src/selection.py). To compare two methods, hold the initial population, evaluation cases and evaluation budget fixed.
 - **Bring a new problem.** Sketch one candidate, one allowed change and a repeatable way to score it. Read the [integration guide](docs/source/seed_algorithms.rst) to see which parts you can reuse. This checkout's operators edit marked sections of Python files. Other representations may need different operators and evaluation logic.
 
 ### Check the local environment

@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from src import run_improved as runner
+from src import selection
 
 
 def candidate(gene_id, scores):
@@ -36,10 +37,28 @@ def test_dominance_then_crowding_then_random_tie(monkeypatch):
         candidate(i, scores) for i, scores in enumerate([(0, 2), (1, 1), (2, 0), (3, 3)])
     ]
     draws = Mock(side_effect=[(dominated, middle), (middle, left), (left, right)])
-    monkeypatch.setattr(runner.random, "sample", draws)
-    monkeypatch.setattr(runner.random, "choice", lambda pair: pair[1])
+    monkeypatch.setattr(selection.random, "sample", draws)
+    monkeypatch.setattr(selection.random, "choice", lambda pair: pair[1])
     assert runner.toolbox.select([left, middle, right, dominated], 3) == [middle, left, right]
     assert all(call.args[1] == 2 for call in draws.call_args_list)
+
+
+def test_incomparable_candidates_can_come_from_different_fronts(monkeypatch):
+    # Minimize both objectives. Only (0, 4) dominates (1, 5), so (1, 5)
+    # sits alone on the second front and has infinite crowding distance.
+    left, middle, right, isolated = [
+        candidate(i, scores) for i, scores in enumerate([(0, 4), (2, 2), (4, 0), (1, 5)])
+    ]
+    pool = [left, middle, right, isolated]
+    monkeypatch.setattr(selection.random, "sample", lambda pool, k: [middle, isolated])
+
+    # Rank-first NSGA-II would choose middle. Direct dominance cannot
+    # separate these two candidates, so crowding favors isolated.
+    assert runner.toolbox.select(pool, 1) == [isolated]
+
+
+def test_legacy_selector_import():
+    assert runner.true_nsga2 is selection.select_by_dominance_and_crowding
 
 
 @pytest.fixture
