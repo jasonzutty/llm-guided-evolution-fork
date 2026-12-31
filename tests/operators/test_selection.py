@@ -32,7 +32,7 @@ def test_empty_pool_requires_recovery():
         runner.toolbox.select([candidate(0, (1, 2))], -1)
 
 
-def test_dominance_then_crowding_then_random_tie(monkeypatch):
+def test_rank_then_crowding_then_random_tie(monkeypatch):
     left, middle, right, dominated = [
         candidate(i, scores) for i, scores in enumerate([(0, 2), (1, 1), (2, 0), (3, 3)])
     ]
@@ -43,22 +43,34 @@ def test_dominance_then_crowding_then_random_tie(monkeypatch):
     assert all(call.args[1] == 2 for call in draws.call_args_list)
 
 
-def test_incomparable_candidates_can_come_from_different_fronts(monkeypatch):
+def test_better_front_wins_even_when_candidates_are_incomparable(monkeypatch):
     # Minimize both objectives. Only (0, 4) dominates (1, 5), so (1, 5)
     # sits alone on the second front and has infinite crowding distance.
     left, middle, right, isolated = [
         candidate(i, scores) for i, scores in enumerate([(0, 4), (2, 2), (4, 0), (1, 5)])
     ]
     pool = [left, middle, right, isolated]
+    draws = Mock(side_effect=[(middle, isolated), (isolated, middle)])
+    monkeypatch.setattr(selection.random, "sample", draws)
+
+    assert runner.toolbox.select(pool, 2) == [middle, middle]
+    assert middle.fitness.crowding_dist < isolated.fitness.crowding_dist
+
+
+def test_rank_is_recomputed_when_the_pool_changes(monkeypatch):
+    left, middle, right, isolated = [
+        candidate(i, scores) for i, scores in enumerate([(0, 4), (2, 2), (4, 0), (1, 5)])
+    ]
     monkeypatch.setattr(selection.random, "sample", lambda pool, k: [middle, isolated])
 
-    # Rank-first NSGA-II would choose middle. Direct dominance cannot
-    # separate these two candidates, so crowding favors isolated.
-    assert runner.toolbox.select(pool, 1) == [isolated]
+    assert runner.toolbox.select([left, middle, right, isolated], 1) == [middle]
+    # Removing the only candidate that dominates isolated puts both
+    # contestants on the first front. Now crowding decides the contest.
+    assert runner.toolbox.select([middle, right, isolated], 1) == [isolated]
 
 
 def test_legacy_selector_import():
-    assert runner.true_nsga2 is selection.select_by_dominance_and_crowding
+    assert runner.true_nsga2 is selection.select_by_rank_and_crowding
 
 
 @pytest.fixture

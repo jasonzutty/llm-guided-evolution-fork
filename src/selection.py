@@ -3,15 +3,18 @@
 import random
 
 from deap import tools
+from deap.tools.emo import assignCrowdingDist
 
 
-def select_by_dominance_and_crowding(pop, k):
-    """Select parents by dominance and NSGA-II crowding distance.
+def select_by_rank_and_crowding(pop, k):
+    """Select parents by NSGA-II Pareto rank and crowding distance.
 
     Parameters
     ----------
     pop : sequence of DEAP individuals
-        Evaluated candidates. NSGA-II assigns crowding distances in place.
+        Evaluated candidates. Each call recomputes Pareto fronts and
+        updates each candidate's crowding distance in place for positive
+        ``k``. Fitness scores are unchanged.
     k : int
         Number of parents to draw, which may exceed the pool size.
 
@@ -29,17 +32,15 @@ def select_by_dominance_and_crowding(pop, k):
 
     Notes
     -----
-    This adapts DEAP's ``selTournamentDCD`` to independent binary tournaments.
-    Direct Pareto dominance decides each contest. If neither candidate
-    dominates the other, the larger crowding distance wins. Exact ties
-    are broken at random.
+    Each binary tournament uses the NSGA-II crowded comparison from
+    `Deb et al. (2002) <https://doi.org/10.1109/4235.996017>`_. The lower
+    nondomination rank wins. Within the same front, the larger crowding
+    distance wins. This implementation breaks exact ties at random.
 
-    In the NSGA-II crowded comparison described by
-    `Deb et al. (2002) <https://doi.org/10.1109/4235.996017>`_, the better
-    Pareto front wins and crowding breaks ties within a front. Here,
-    ``selNSGA2`` assigns crowding distances within fronts, but the tournament
-    can favor a candidate from a worse front when the two candidates are
-    incomparable.
+    DEAP's ``selNSGA2`` returns a list without explicit front ranks.
+    We use its sorting and crowding routines directly to retain the
+    front boundaries. DEAP's ``selTournamentDCD`` compares the contestants
+    by direct dominance, which can miss differences in population rank.
 
     NSGA-II also chooses survivors from parents and offspring together.
     LLM-GE preserves SPEA2 elites from the parent pool and adds them to
@@ -50,12 +51,20 @@ def select_by_dominance_and_crowding(pop, k):
     if k == 0:
         return []
 
-    ranked = tools.selNSGA2(pop, len(pop))
+    # Rank the full pool once, even when we need only one winner.
+    ranks = {}
+    fronts = tools.sortNondominated(pop, len(pop))
+    for rank, front in enumerate(fronts, start=1):
+        assignCrowdingDist(front)
+        for ind in front:
+            ranks[ind.fitness] = rank
+    # Match selNSGA2(pop, len(pop)) ordering so seeded draws stay reproducible.
+    fronts[-1].sort(key=lambda ind: ind.fitness.crowding_dist, reverse=True)
+    ranked = [ind for front in fronts for ind in front]
     if len(ranked) == 1:
         return ranked * k
 
-    # Reimplement DEAP's selTournamentDCD comparison one winner at a time.
-    # DEAP emits groups of four from two shuffled copies of the population.
+    # DEAP's selTournamentDCD draws four winners from two shuffled lists.
     # Independent draws let us fill exactly k slots even when k is not a
     # multiple of four or exceeds the pool size. With unique inputs, DEAP
     # caps each candidate at two wins and keeps mating partners distinct.
@@ -64,9 +73,9 @@ def select_by_dominance_and_crowding(pop, k):
     winners = []
     for _ in range(k):
         left, right = random.sample(ranked, 2)
-        if left.fitness.dominates(right.fitness):
+        if ranks[left.fitness] < ranks[right.fitness]:
             winner = left
-        elif right.fitness.dominates(left.fitness):
+        elif ranks[right.fitness] < ranks[left.fitness]:
             winner = right
         elif left.fitness.crowding_dist > right.fitness.crowding_dist:
             winner = left

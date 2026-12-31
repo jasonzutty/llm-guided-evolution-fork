@@ -67,11 +67,16 @@ On a fresh run or restart, the evolutionary loop excludes failed evaluations
 before choosing elites and parents. It keeps up to ``num_elites`` valid
 candidates and selects ``population_size`` parents for variation. When at
 least two candidates are available, each tournament draws two different
-candidates. The :func:`parent selector <src.selection.select_by_dominance_and_crowding>`
-checks direct Pareto dominance, then crowding distance, breaking ties
-at random. Candidates on different Pareto fronts can therefore compete
-on crowding distance. Each draw is independent, so a candidate can
+candidates. The :func:`parent selector <src.selection.select_by_rank_and_crowding>`
+ranks the full valid pool by Pareto front before drawing pairs. The
+candidate on the better front wins, even if neither contestant directly
+dominates the other. Within a front, the larger crowding distance wins.
+Exact ties are broken at random. Independent tournaments let a candidate
 win any number of slots, including both slots in a crossover pair.
+
+This follows the NSGA-II tournament rule for choosing parents. The
+evolutionary loop uses SPEA2 to preserve elites separately and adds
+them to the offspring after variation.
 
 For example, three valid candidates can fill eight parent slots. The loop
 skips crossover between copies of the same gene and applies the

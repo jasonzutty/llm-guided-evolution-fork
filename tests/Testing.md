@@ -14,7 +14,7 @@ The default suite checks migration examples, the frozen fixture inventory, opera
 
 The [fitness tests](operators/test_fitness.py) use DEAP individuals with simulated jobs. They check that unchanged clones retain their scores, new children are evaluated once, failed variation restores the correct parent, and saved scores survive a checkpoint reload.
 
-The [selection tests](operators/test_selection.py) check exact tournament counts, distinguish direct dominance from Pareto-front rank, and run the generation loop with simulated variation. They reproduce three valid Titanic candidates out of eight, resume with two elites, and cover a sole survivor and the one-batch recovery limit.
+The [selection tests](operators/test_selection.py) check exact tournament counts, verify that Pareto rank takes priority over crowding and updates when the pool changes, and run the generation loop with simulated variation. They reproduce three valid Titanic candidates out of eight, resume with two elites, and cover a sole survivor and the one-batch recovery limit.
 
 [conftest.py](conftest.py) blocks Python socket connections and DNS lookups unless live tests are enabled. It puts a failing `sbatch` command first on the test process's path unless Slurm is enabled. These checks catch accidental calls. Use an isolated environment for untrusted code.
 
