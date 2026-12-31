@@ -69,8 +69,9 @@ def test_rank_is_recomputed_when_the_pool_changes(monkeypatch):
     assert runner.toolbox.select([middle, right, isolated], 1) == [isolated]
 
 
-def test_legacy_selector_import():
-    assert runner.true_nsga2 is selection.select_by_rank_and_crowding
+def test_true_nsga2_is_registered_and_available_from_both_modules():
+    assert runner.true_nsga2 is selection.true_nsga2
+    assert runner.toolbox.select.func is selection.true_nsga2
 
 
 @pytest.fixture

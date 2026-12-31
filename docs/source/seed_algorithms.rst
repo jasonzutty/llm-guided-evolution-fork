@@ -67,7 +67,7 @@ On a fresh run or restart, the evolutionary loop excludes failed evaluations
 before choosing elites and parents. It keeps up to ``num_elites`` valid
 candidates and selects ``population_size`` parents for variation. When at
 least two candidates are available, each tournament draws two different
-candidates. The :func:`parent selector <src.selection.select_by_rank_and_crowding>`
+candidates. The :func:`parent selector <src.selection.true_nsga2>`
 ranks the full valid pool by Pareto front before drawing pairs. The
 candidate on the better front wins, even if neither contestant directly
 dominates the other. Within a front, the larger crowding distance wins.

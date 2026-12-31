@@ -6,7 +6,7 @@ from deap import tools
 from deap.tools.emo import assignCrowdingDist
 
 
-def select_by_rank_and_crowding(pop, k):
+def true_nsga2(pop, k):
     """Select parents by NSGA-II Pareto rank and crowding distance.
 
     Parameters
@@ -37,10 +37,12 @@ def select_by_rank_and_crowding(pop, k):
     nondomination rank wins. Within the same front, the larger crowding
     distance wins. This implementation breaks exact ties at random.
 
-    DEAP's ``selNSGA2`` returns a list without explicit front ranks.
-    We use its sorting and crowding routines directly to retain the
-    front boundaries. DEAP's ``selTournamentDCD`` compares the contestants
-    by direct dominance, which can miss differences in population rank.
+    DEAP's ``selNSGA2`` assigns crowding distances and returns a flat
+    list. Two adjacent candidates may share a rank or belong to different
+    fronts. Calling ``sortNondominated`` and ``assignCrowdingDist`` directly
+    lets us retain the ranks in one pass. DEAP's ``selTournamentDCD``
+    compares contestants by direct dominance, which can miss differences
+    in population rank.
 
     NSGA-II also chooses survivors from parents and offspring together.
     LLM-GE preserves SPEA2 elites from the parent pool and adds them to
@@ -51,7 +53,8 @@ def select_by_rank_and_crowding(pop, k):
     if k == 0:
         return []
 
-    # Rank the full pool once, even when we need only one winner.
+    # selNSGA2 flattens the fronts without recording rank. Use its two
+    # DEAP routines directly so we only sort the full population once.
     ranks = {}
     fronts = tools.sortNondominated(pop, len(pop))
     for rank, front in enumerate(fronts, start=1):

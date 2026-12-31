@@ -16,7 +16,7 @@ import urllib.error
 from deap import base, creator, tools
 from deap.tools import HallOfFame, ParetoFront
 from functools import partial
-from src.selection import select_by_rank_and_crowding
+from src.selection import true_nsga2
 from src.utils.print_utils import print_population, print_scores, box_print, print_job_info
 from src.llm_utils import get_llm_server_hostname, split_file, retrieve_base_code
 from src.cfg.constants import *
@@ -1106,10 +1106,7 @@ toolbox.register("population", create_population)
 toolbox.register("evaluate", evalModel)
 toolbox.register("mate", customCrossover)
 toolbox.register("mutate", customMutation, indpb=0.2)
-toolbox.register("select", select_by_rank_and_crowding)
-
-# Preserve imports from experiments written before selection moved to its own module.
-true_nsga2 = select_by_rank_and_crowding
+toolbox.register("select", true_nsga2)
 
 GEN_COUNT = -1
 TOP_N_GENES = None

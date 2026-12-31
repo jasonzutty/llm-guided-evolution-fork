@@ -8,5 +8,5 @@ run\_improved module
 
 .. py:function:: true_nsga2(pop, k)
 
-   Compatibility alias for :func:`src.selection.select_by_rank_and_crowding`.
+   Re-export of :func:`src.selection.true_nsga2`.
    Existing experiments can keep this import.
