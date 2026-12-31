@@ -11,9 +11,9 @@ The original work explored neural architecture search. Researchers have since us
 1. **Represent a solution.** Start with a seed or an initial population. Decide what can change and what every candidate must preserve.
 2. **Generate variation.** An LLM can propose a change to one parent (mutation) or combine ideas from two parents (crossover).
 3. **Evaluate candidates.** Measure each candidate on the same task. Multiple objectives let you study trade-offs, such as reducing one type of classification error at the expense of another.
-4. **Select and repeat.** The runner draws `population_size` parents from the valid candidates. A parent can win multiple tournaments, so even a small pool can support a full round of variation. Unchanged copies keep their scores even when another copy of the same parent mutates or crosses over. Compare progress against the seed and track how much diversity remains.
+4. **Select and repeat.** The [evolutionary loop](src/run_improved.py) draws `population_size` parents from the valid candidates. A parent can win multiple tournaments, so even a small pool can support a full round of variation. Unchanged copies keep their scores even when another copy of the same parent mutates or crosses over. Compare progress against the seed and track how much diversity remains.
 
-In this repository, [Evolution of Thought](templates/EoT/EoT.txt) can also feed examples of earlier changes back into the LLM. The [runner](src/run_improved.py) pairs a segment from a high-ranking candidate with the corresponding seed segment to guide a later mutation.
+In this repository, [Evolution of Thought](templates/EoT/EoT.txt) can also feed examples of earlier changes back into the LLM. It pairs a segment from a high-ranking candidate with the corresponding seed segment to guide a later mutation.
 
 ## Research applications
 
@@ -60,7 +60,7 @@ Expect a CSV headed `fp_count,fn_count` and one row of counts. Rerunning replace
 
 ## Before running evolution
 
-- Check [the seed and evaluator contract](docs/source/seed_algorithms.rst) and [prompt selection](templates/README.md). The runner executes generated Python. Use an isolated environment with limited permissions.
+- Check [the seed and evaluator contract](docs/source/seed_algorithms.rst) and [prompt selection](templates/README.md). Evaluation executes generated Python. Use an isolated environment with limited permissions.
 - `LOCAL` controls evaluation job launch. The Titanic default uses `sbatch`. Setting `LOCAL=true` selects Bash. `LOCAL_LLM` separately controls inference routing. By default the client reads `run_job_outputs/hostname.log` to contact a separate server on port 8137 (override with `LLMGE_PORT`).
 - The [server](src/server.py) defaults to CUDA with a cluster model path. On Apple Silicon, follow the [experimental MLX instructions](docs/source/set_up_testing_env.rst) to run Qwen3-Coder over loopback and evolve Titanic classifiers locally. Check model access, hardware, hostname and port before running. Switching off `LOCAL_LLM` selects model-specific code paths. Hosted inference support varies by provider.
 - At Georgia Tech, follow the [Slurm guide](scripts/slurm/SETUP.md) to render and review launchers before submitting. The default server launcher also submits an [island controller](docs/source/island_migration.rst).

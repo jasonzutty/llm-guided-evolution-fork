@@ -77,11 +77,11 @@ def test_three_valid_parents_then_restart_with_two(experiment, tmp_path, capsys)
     # Scores from the eight-candidate Titanic run that originally stalled.
     scores = [(15, 22), (15, 22), (12, 23)] + [runner.INVALID_FITNESS_MAX] * 5
     experiment.population.return_value = [candidate(i, pair) for i, pair in enumerate(scores)]
-    runner._main()
+    runner.main()
     assert "Selected 8 parents from 3 valid candidates" in capsys.readouterr().out
     assert experiment.mutate.call_count == 8
     assert len(runner.TOP_N_GENES) == 3
-    runner._main()
+    runner.main()
     assert "Selected 8 parents from 2 valid candidates" in capsys.readouterr().out
     assert experiment.mutate.call_count == 16
     experiment.population.assert_called_once()
@@ -94,7 +94,7 @@ def test_three_valid_parents_then_restart_with_two(experiment, tmp_path, capsys)
 
 def test_single_survivor_can_mutate_without_self_crossover(experiment):
     experiment.population.return_value = [candidate("only", (12, 23))]
-    runner._main()
+    runner.main()
     experiment.population.assert_called_once()
     experiment.mate.assert_not_called()
     assert experiment.mutate.call_count == 8
@@ -104,7 +104,7 @@ def test_single_survivor_can_mutate_without_self_crossover(experiment):
 def test_all_invalid_stops_after_one_replacement_batch(experiment, tmp_path):
     experiment.population.return_value = [candidate("failed", runner.INVALID_FITNESS_MAX)]
     with pytest.raises(RuntimeError, match="no valid parents"):
-        runner._main()
+        runner.main()
     assert experiment.population.call_count == 2
     experiment.mutate.assert_not_called()
     assert not list(tmp_path.glob("*.pkl"))
@@ -117,7 +117,7 @@ def test_replacement_preserves_history_and_mutation_setting(experiment, monkeypa
         [candidate("failed", runner.INVALID_FITNESS_MAX)],
         [candidate("replacement", (12, 23))],
     ]
-    runner._main()
+    runner.main()
     assert runner.GLOBAL_DATA_HIST["old"]["fitness"] == (15, 22)
     assert runner.GEN_COUNT == 1
     assert "Variation produced no new gene IDs" in capsys.readouterr().out

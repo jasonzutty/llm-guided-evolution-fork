@@ -757,7 +757,7 @@ def update_individual(ind, new_gene_id, old_gene_id=None, process_success=True, 
     -------
     DEAP individual
         The input individual, updated in place. A changed ID clears its
-        fitness until the runner retrieves or evaluates the selected gene.
+        fitness until the evolutionary loop retrieves or recomputes the score.
         Failure without a parent ID leaves the individual unchanged.
     """
     operation = 'Mutated' if process_type == 'Mutation' else 'Mated'
@@ -1121,8 +1121,13 @@ def true_nsga2(pop, k):
     if len(ranked) == 1:
         return ranked * k
 
-    # DEAP's selTournamentDCD emits four winners per iteration. Draw
-    # independently so the variation budget can be any number of parents.
+    # Reimplement DEAP's selTournamentDCD comparison one winner at a time.
+    # DEAP emits groups of four from two shuffled copies of the population.
+    # Independent draws let us fill exactly k slots even when k is not a
+    # multiple of four or exceeds the pool size. With unique inputs, DEAP
+    # caps each candidate at two wins and keeps mating partners distinct.
+    # We lose both guarantees, so a parent can fill many slots and the
+    # evolutionary loop skips crossover when both winners share a gene ID.
     winners = []
     for _ in range(k):
         left, right = random.sample(ranked, 2)
@@ -1165,8 +1170,22 @@ GLOBAL_DATA_HIST = {}
 GLOBAL_DATA_ANCESTRY = {}
 GLOBAL_DATA_ANCESTRY[MODEL] = {'GENES':[MODEL], 'MUTATE_TYPE':["CREATED"]}
 
-def _main():
-    """Run a fresh or checkpointed evolution with the configured operators."""
+def main():
+    """Start or resume the evolutionary loop using command-line arguments.
+
+    Returns
+    -------
+    None
+        Updates the population, fitness records and ancestry in memory.
+        Writes population and global state checkpoints after each generation.
+
+    Raises
+    ------
+    RuntimeError
+        If no valid parents remain after one replacement batch.
+    SystemExit
+        If command-line parsing exits or the model configuration is invalid.
+    """
     global PROMPT_GLOB, GEN_COUNT, GENERATION, TOP_N_GENES, LINKED_GENES
     global GLOBAL_DATA, GLOBAL_DATA_HIST, GLOBAL_DATA_ANCESTRY, population, hof
 
@@ -1299,4 +1318,4 @@ def _main():
 
 
 if __name__ == "__main__":
-    _main()
+    main()
