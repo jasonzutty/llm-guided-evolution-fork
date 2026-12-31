@@ -16,6 +16,7 @@ import urllib.error
 from deap import base, creator, tools
 from deap.tools import HallOfFame, ParetoFront
 from functools import partial
+from src.selection import true_nsga2
 from src.utils.print_utils import print_population, print_scores, box_print, print_job_info
 from src.llm_utils import get_llm_server_hostname, split_file, retrieve_base_code
 from src.cfg.constants import *
@@ -757,7 +758,7 @@ def update_individual(ind, new_gene_id, old_gene_id=None, process_success=True, 
     -------
     DEAP individual
         The input individual, updated in place. A changed ID clears its
-        fitness until the runner retrieves or evaluates the selected gene.
+        fitness until the evolutionary loop retrieves or recomputes the score.
         Failure without a parent ID leaves the individual unchanged.
     """
     operation = 'Mutated' if process_type == 'Mutation' else 'Mated'
@@ -1090,28 +1091,6 @@ def load_checkpoint(folder_name="checkpoints", checkpoint_file=None, global_path
 
     return population_data, start_gen, global_data
 
-def true_nsga2(pop, k):
-    """Rank the population with NSGA-II before crowding-distance tournaments.
-
-    Parameters
-    ----------
-    pop : sequence of DEAP individuals
-        Evaluated candidates whose fitness objects receive crowding distances.
-    k : int
-        Requested number of selections, rounded down to a multiple of four.
-
-    Returns
-    -------
-    list
-        Tournament winners drawn from the repeated, ranked population.
-        A candidate can appear more than once.
-    """
-    pop = tools.selNSGA2(pop, len(pop))
-    k = k // 4 * 4
-    pop = k * pop
-    new_pop = tools.selTournamentDCD(pop, k) # mults of 4
-    return new_pop
-
 def create_population(n, llm_model):
     individual_func = partial(toolbox.individual, llm_model=llm_model)
     return tools.initRepeat(list, individual_func, n)
@@ -1137,8 +1116,25 @@ GLOBAL_DATA_HIST = {}
 GLOBAL_DATA_ANCESTRY = {}
 GLOBAL_DATA_ANCESTRY[MODEL] = {'GENES':[MODEL], 'MUTATE_TYPE':["CREATED"]}
 
-# Main Evolution Loop
-if __name__ == "__main__":
+def main():
+    """Start or resume the evolutionary loop using command-line arguments.
+
+    Returns
+    -------
+    None
+        Updates the population, fitness records and ancestry in memory.
+        Writes population and global state checkpoints after each generation.
+
+    Raises
+    ------
+    RuntimeError
+        If no valid parents remain after one replacement batch.
+    SystemExit
+        If command-line parsing exits or the model configuration is invalid.
+    """
+    global PROMPT_GLOB, GEN_COUNT, GENERATION, TOP_N_GENES, LINKED_GENES
+    global GLOBAL_DATA, GLOBAL_DATA_HIST, GLOBAL_DATA_ANCESTRY, population, hof
+
     # make output directory
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
@@ -1186,49 +1182,32 @@ if __name__ == "__main__":
     check_and_update_fitness(population)
     # Evolution
     for gen in range(start_gen, num_generations if migration_gen == 0 else ((start_gen + migration_gen - 1) // migration_gen) * migration_gen + 1):
-        GEN_COUNT = gen
         GENERATION = gen
-        TOP_N_GENES = tools.selSPEA2(population, NUM_EOT_ELITES)
         box_print(f"STARTING GENERATION: {gen}", new_line_end=False)
         print_population(population, GLOBAL_DATA)
-        box_print(f"Invalid Removal", print_bbox_len=60, new_line_end=False)
-        # Exclude failed evaluations before selecting parents.
         population = [ind for ind in population if ind.fitness.values != INVALID_FITNESS_MAX]
 
-        # Rebuild the population if there are too few survivors to select elites.
-        box_print("CURRENT POPULATION SIZE:", len(population))
-        while len(population) < num_elites:
-            print("MINIMUM NUMBER OF IND NOT ACHIEVED, TRYING AGAIN")
+        # Spend at most one additional seed batch, and only for an empty pool.
+        if not population:
+            print(f"No valid parents. Trying one batch of {start_population_size} new candidates.")
             GEN_COUNT = -1
             TOP_N_GENES = None
-            LINKED_GENES = {}
-            GLOBAL_DATA = {}
-            GLOBAL_DATA_HIST = {}
-            GLOBAL_DATA_ANCESTRY = {}
-            start_gen = 0
             population = toolbox.population(n=start_population_size, llm_model=llm_model)
             delayed_creation_check(population)
             check_and_update_fitness(population)
             population = [ind for ind in population if ind.fitness.values != INVALID_FITNESS_MAX]
-            box_print("CURRENT POPULATION SIZE:", len(population))
+            if not population:
+                raise RuntimeError(f"Generation {gen} has no valid parents after one replacement batch")
 
-        print_population(population, GLOBAL_DATA)
-        # Preserve SPEA2 elites separately from parents undergoing variation.
-        box_print(f"Selection", print_bbox_len=60, new_line_end=False)
-        elites = tools.selSPEA2(population, num_elites)
-        
-        # Select the next generation's parents
-        if len(population) < population_size:
-            print(f"Selecting {len(population)} offspring")
-            offspring = toolbox.select(population, len(population) - (len(population) % 4))
-        else:
-            print(f"Selecting {population_size} offspring")
-            offspring = toolbox.select(population, population_size)
-        
+        GEN_COUNT = gen
+        TOP_N_GENES = tools.selSPEA2(population, min(NUM_EOT_ELITES, len(population)))
+        box_print("Selection", print_bbox_len=60, new_line_end=False)
+        elites = tools.selSPEA2(population, min(num_elites, len(population)))
+        offspring = toolbox.select(population, population_size)
+        print(f"Selected {len(offspring)} parents from {len(population)} valid candidates, "
+              f"preserving {len(elites)} elites")
         print_population(offspring, GLOBAL_DATA)
-        
-        print([len(GLOBAL_DATA_HIST), len(GLOBAL_DATA), len(population), len(offspring)])
-        
+
         # Clone the selected individuals
         offspring = list(map(toolbox.clone, offspring))
         GLOBAL_DATA_HIST.update(GLOBAL_DATA)
@@ -1236,7 +1215,7 @@ if __name__ == "__main__":
         # Apply crossover on the offspring
         box_print("Mating", print_bbox_len=60, new_line_end=False)
         for child1, child2 in zip(offspring[::2], offspring[1::2]):
-            if random.random() < crossover_probability:
+            if child1[0] != child2[0] and random.random() < crossover_probability:
                 toolbox.mate(child1, child2, llm_model=llm_model)
                 
         box_print("Batch Checking Mated Genes", print_bbox_len=60, new_line_end=False)       
@@ -1256,6 +1235,9 @@ if __name__ == "__main__":
         offspring = delayed_mutate_check(offspring)
         print_population(offspring, GLOBAL_DATA)
         
+        parent_ids = {ind[0] for ind in population}
+        if not any(ind[0] not in parent_ids for ind in offspring):
+            print("Variation produced no new gene IDs. Check operator probabilities and job failures.")
         # Restore unchanged elites after variation.
         offspring.extend(elites)
         # After merging the offspring and the elites
@@ -1279,3 +1261,7 @@ if __name__ == "__main__":
         print(f"Best Fitness: {best_ind.fitness.values}")
         
     print("-- End of Era --")
+
+
+if __name__ == "__main__":
+    main()
