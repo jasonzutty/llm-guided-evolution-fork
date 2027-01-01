@@ -21,6 +21,15 @@ inference, ``--run-training`` for GPU training checks and
 requires both live inference and evaluation. See ``tests/Testing.md``
 for preparation and server startup options.
 
+Choose an experiment environment
+--------------------------------
+
+The full experiment environment uses PyTorch 2.7.0, torchvision 0.22.0
+and Transformers 5.27.1 on both Apple Silicon and Linux. The optional
+``mlx`` group adds MLX and MLX-LM on Apple Silicon. The MuJoCo evaluator
+in ``sota/MujocoRL/eval_env`` shares the root ``uv.lock`` and runs with
+``uv run --locked --isolated``. The default installation omits MuJoCo.
+
 Score the seed
 --------------
 
@@ -104,8 +113,7 @@ variants in ``sota/Titanic/models/llmge_models/`` and scores in
 checkpoints. Stop the server with Ctrl-C when finished.
 
 On Apple Silicon, an older PyTorch runtime could abort with
-``OMP: Error #179`` when reopening shared memory. The full environment now
-uses PyTorch 2.7.0 and torchvision 0.22.0 on this platform. Once any jobs
-using the environment have finished, run ``uv sync --locked --python 3.12``
+``OMP: Error #179`` when reopening shared memory. To update an existing
+environment, wait for its jobs to finish and run ``uv sync --locked --python 3.12``
 from the repository root. Include ``--group mlx`` if that environment also
 hosts the MLX server. The separate MLX-only server above needs no PyTorch.

@@ -20,6 +20,8 @@ Regenerate after moving the checkout or changing profiles. The default profile i
 
 Check the account, constraints, wall time, paths and GPU memory against the allocation. The PACE-ICE server profile requests two H200 GPUs for eight hours. The Ice Hammer profile contains a node constraint. Check `MODEL_PATH` in the active configuration, access to the data and shared checkout, port availability, and the checkpoint directory. The [island guide](../../docs/source/island_migration.rst) explains how model and prompt lists are paired.
 
+The generated server and worker scripts use `module load cuda` to select the site's default toolkit. On Linux x86-64, the locked PyTorch package separately installs the CUDA 12.6 runtime. The toolkit and runtime versions can differ. Before a long run, verify GPU detection and a generation request on an allocated node.
+
 ## Submit only after review
 
 The following commands allocate resources. Choose one from the repository root.

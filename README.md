@@ -60,6 +60,7 @@ Expect a CSV headed `fp_count,fn_count` and one row of counts. Rerunning replace
 
 ## Before running evolution
 
+- The [experiment environment](pyproject.toml) uses the same locked versions of PyTorch, torchvision and Transformers 5 on Apple Silicon and Linux. The [MuJoCo evaluator](sota/MujocoRL/eval_env/pyproject.toml) shares the workspace lockfile and runs in isolation.
 - Check [the seed and evaluator contract](docs/source/seed_algorithms.rst) and [prompt selection](templates/README.md). Evaluation executes generated Python. Use an isolated environment with limited permissions.
 - `LOCAL` controls evaluation job launch. The Titanic default uses `sbatch`. Setting `LOCAL=true` selects Bash. `LOCAL_LLM` separately controls inference routing. By default the client reads `run_job_outputs/hostname.log` to contact a separate server on port 8137 (override with `LLMGE_PORT`).
 - The [server](src/server.py) defaults to CUDA with a cluster model path. On Apple Silicon with macOS 15 or later, follow the [experimental MLX instructions](docs/source/set_up_testing_env.rst) to run Qwen3-Coder over loopback and evolve Titanic classifiers locally. Check model access, hardware, hostname and port before running. Switching off `LOCAL_LLM` selects model-specific code paths. Hosted inference support varies by provider.

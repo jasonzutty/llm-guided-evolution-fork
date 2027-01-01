@@ -8,14 +8,10 @@ dependencies = [
     "deap==1.4.3",
     "google-genai>=1.12.1",
     "numpy>=2.0.2",
-    # The 2.7 Apple Silicon wheel can fall back when OpenMP cannot reopen shared memory.
-    "torch==2.7.0; platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "torchvision==0.22.0; platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "torch==2.6.0; platform_machine != 'arm64' or sys_platform != 'darwin'",
-    "torchvision==0.21.0; platform_machine != 'arm64' or sys_platform != 'darwin'",
-    # MLX-LM needs Transformers 5. Keep the CUDA stack on the tested 4.x line.
-    "transformers<5; platform_machine != 'arm64' or sys_platform != 'darwin'",
-    "transformers; platform_machine == 'arm64' and sys_platform == 'darwin'",
+    # Keep the training and inference versions aligned across platforms.
+    "torch==2.7.0",
+    "torchvision==0.22.0",
+    "transformers==5.27.1",
     "uvicorn",
     "fastapi",
     "accelerate",
@@ -46,6 +42,9 @@ mlx = [
 test = [{include-group = "operators"}, "fastapi", "httpx", "deap==1.4.3", "pytest>=8.3.5", "flake8>=7.2.0"]
 docs = ["sphinx>=8.2.3", "furo>=2024.8.6", "deap==1.4.3", {include-group = "operators"}]
 dev = [{include-group = "test"}, {include-group = "docs"}]
+
+[tool.uv.workspace]
+members = ["sota/MujocoRL/eval_env"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
