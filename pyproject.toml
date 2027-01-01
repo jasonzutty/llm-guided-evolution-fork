@@ -10,7 +10,9 @@ dependencies = [
     "numpy>=2.0.2",
     "torch==2.6.0",
     "torchvision==0.21.0",
-    "transformers",
+    # MLX-LM needs Transformers 5. Keep the CUDA stack on the tested 4.x line.
+    "transformers<5; platform_machine != 'arm64' or sys_platform != 'darwin'",
+    "transformers; platform_machine == 'arm64' and sys_platform == 'darwin'",
     "uvicorn",
     "fastapi",
     "accelerate",
@@ -35,7 +37,8 @@ dependencies = [
 operators = ["numpy>=2.0.2", "pyyaml", "requests"]
 mlx = [
     "fastapi", "uvicorn", "numpy>=2.0.2", "pyyaml",
-    "mlx-lm==0.28.3; platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "mlx==0.33.0; platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "mlx-lm==0.32.1; platform_machine == 'arm64' and sys_platform == 'darwin'",
 ]
 test = [{include-group = "operators"}, "fastapi", "httpx", "deap==1.4.3", "pytest>=8.3.5", "flake8>=7.2.0"]
 docs = ["sphinx>=8.2.3", "furo>=2024.8.6", "deap==1.4.3", {include-group = "operators"}]

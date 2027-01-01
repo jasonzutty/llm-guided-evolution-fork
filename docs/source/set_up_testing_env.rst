@@ -54,7 +54,12 @@ See :doc:`cicd_slurm_testing_architecture` for the cluster jobs.
 Apple Silicon and MLX (experimental)
 ------------------------------------
 
-Use native arm64 Python 3.12 in a Mac terminal with Metal access.
+Use macOS 15 or later and native arm64 Python 3.12 in a terminal with Metal
+access. The MLX group pins MLX 0.33.0 and MLX-LM 0.32.1. This sampler
+retains the leading token even when rounding leaves the probability mass
+below one at low top-p values. See the model-free check in
+``tests/Testing.md``.
+
 Start both terminals at the repository root. The server uses a separate
 uv environment and loads the cached
 ``mlx-community/Qwen3-Coder-30B-A3B-Instruct-8bit`` model (about 32 GB
