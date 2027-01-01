@@ -102,3 +102,19 @@ Inspect the generated scripts and checkpoints under ``titanic_test/``,
 variants in ``sota/Titanic/models/llmge_models/`` and scores in
 ``sota/Titanic/results/``. Reusing the directories resumes from existing
 checkpoints. Stop the server with Ctrl-C when finished.
+
+Local worker failures
+---------------------
+
+If a worker aborts, use the script path and exit code in ``LocalJobError`` to
+identify the failed generation or evaluation. The runner stops without
+assigning a score or repeating the request. Keep the scripts, candidates
+and scores. A restart uses the last complete checkpoint. If none exists,
+starting again can repeat all initial model requests.
+
+On Apple Silicon, an older PyTorch runtime could abort with
+``OMP: Error #179`` when reopening shared memory. The full environment now
+uses PyTorch 2.7.0 and torchvision 0.22.0 on this platform. Once any jobs
+using the environment have finished, run ``uv sync --locked --python 3.12``
+from the repository root. Include ``--group mlx`` if that environment also
+hosts the MLX server. The separate MLX-only server above needs no PyTorch.

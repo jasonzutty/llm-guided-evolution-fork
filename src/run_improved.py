@@ -7,6 +7,7 @@ import string
 import random
 import pickle
 import argparse
+import signal
 import subprocess
 import yaml
 import numpy as np
@@ -342,6 +343,49 @@ def wait_for_llm_server(timeout=3600, check_interval=10):
         print(f"\t‣ Last readiness error: {last_error}", flush=True)
     return False
 
+class LocalJobError(RuntimeError):
+    """A local worker could not start, aborted, or returned no usable outcome."""
+
+
+def _run_script(file_path, stage):
+    """Run one script, distinguishing local process failures from candidate errors."""
+    label = f"Local {stage} script {file_path}"
+    try:
+        result = subprocess.run([RUN_COMMAND, file_path], capture_output=True, text=True)
+    except OSError as exc:
+        if not LOCAL:
+            raise
+        raise LocalJobError(f"{label} could not start {RUN_COMMAND}: {exc}") from exc
+
+    if not LOCAL:
+        return result  # sbatch reports submission, not the worker's exit status.
+
+    code = result.returncode
+    output = result.stdout + "\n" + result.stderr
+    if code == 0:
+        if "job done" not in output.lower():
+            raise LocalJobError(f"{label} exited with code 0 without a completion marker")
+        return result
+
+    # The CIFAR adapter can wrap a training process's signal in a Python
+    # exception. A traceback alone does not make that a candidate failure.
+    wrapped = re.search(r"Training failed: code (-?\d+)\b", output)
+    worker_code = int(wrapped[1]) if wrapped else code
+    python_error = "Traceback (most recent call last)" in output or re.search(r"^\w+Error:", output, re.MULTILINE)
+    if 0 < code < 126 and 0 < worker_code < 126 and python_error and "OMP: Error #179" not in output:
+        return result
+
+    # Python reports -N for a signal. Bash can relay the same signal as 128+N.
+    signum = -worker_code if worker_code < 0 else worker_code - 128
+    status = f"exit code {code}"
+    try:
+        status += f" ({signal.Signals(signum).name})"
+    except ValueError:
+        pass
+    detail = result.stderr.strip()[-1000:] or result.stdout.strip()[-1000:]
+    raise LocalJobError(f"{label} failed with {status}. {detail}".rstrip())
+
+
 def submit_bash(file_path, **kwargs):
     """Wait for inference readiness, then write and run a generation script.
 
@@ -361,17 +405,22 @@ def submit_bash(file_path, **kwargs):
     job_id : str or None
         Slurm job ID on successful submission, otherwise None.
     local_output : str or None
-        Stripped standard output on local success, otherwise None.
+        Combined output on local success, otherwise None.
+
+    Raises
+    ------
+    LocalJobError
+        If local generation fails to start or terminates abnormally.
     """
     if not wait_for_llm_server():
         return False, None, None
 
     create_bash_file(file_path, **kwargs)
-    result = subprocess.run([RUN_COMMAND, file_path], capture_output=True, text=True)
+    result = _run_script(file_path, "generation")
     local_output = None
     if result.returncode == 0 and LOCAL:
-        local_output = result.stdout.strip()
-        print("\t‣ Output:", result.stdout.strip(), flush=True)
+        local_output = (result.stdout + '\n' + result.stderr).strip()
+        print("\t‣ Output:", local_output, flush=True)
         job_id = None
         successful_sub_flag = True
     elif result.returncode == 0:
@@ -523,6 +572,24 @@ def create_individual(container, llm_model, temp_min=0.05, temp_max=0.4):
     return individual
 
 def submit_run(gene_id):
+    """Submit one evaluation and record its output for fitness collection.
+
+    Parameters
+    ----------
+    gene_id : str
+        ID of a generated variant already registered in ``GLOBAL_DATA``.
+
+    Returns
+    -------
+    None
+        Updates the job entry with the Slurm job ID or local process result.
+
+    Raises
+    ------
+    LocalJobError
+        If a local worker fails to start or terminates abnormally. The
+        candidate remains unscored and the runner does not repeat inference.
+    """
     def write_bash_script_py(gene_id, train_file=f'{TRAIN_FILE}'):
         model_file_override = RUNLINE_TMP.format(MODEL, gene_id) 
         python_runline = EVAL_RUNLINE.format(train_file, model_file_override, VARIANT_DIR=VARIANT_DIR)
@@ -540,27 +607,22 @@ def submit_run(gene_id):
     def submit_bash_py(file_path, gene_id, **kwargs):
         create_bash_file_py(file_path, gene_id, **kwargs)
         job_id = None
-        successful_sub_flag = False
         local_output = None
-        result = subprocess.run([RUN_COMMAND, file_path], capture_output=True, text=True)
+        result = _run_script(file_path, "evaluation")
         if LOCAL:
             local_output = result.stdout.strip() + '\n' + result.stderr.strip()
             print("\t‣ Output:", local_output, flush=True)
-            job_id = None
-            successful_sub_flag = True
+            GLOBAL_DATA[gene_id]['local_returncode'] = result.returncode
         elif result.returncode == 0:
             print("\t‣ Script Submitted Successfully.\n\t‣ Output:", result.stdout.strip())
-            successful_sub_flag = True
             job_id = result.stdout.split('job ')[-1].strip()
         else:
             print("\t‣ Failed to Submit script.\n\t‣ Error:", result.stderr.strip())
-            successful_sub_flag = False
-            job_id = None
-        return successful_sub_flag, job_id, local_output
+        return job_id, local_output
     
     out_dir = os.path.join(OUTPUT_DIR, str(GENERATION))
     file_path = os.path.join(out_dir, f'{gene_id}_model.sh')
-    successful_sub_flag, job_id, local_output = submit_bash_py(file_path, gene_id)
+    job_id, local_output = submit_bash_py(file_path, gene_id)
     GLOBAL_DATA[gene_id]['status'] = 'running eval'
     GLOBAL_DATA[gene_id]['results_job'] = job_id
     GLOBAL_DATA[gene_id]['eval_start_time'] = time.time()
@@ -599,6 +661,8 @@ def check4results(gene_id):
     def check4error(gene_id):
         job_id = GLOBAL_DATA[gene_id]['results_job']
         if GLOBAL_DATA[gene_id]['local_output'] is not None:
+            if GLOBAL_DATA[gene_id].get('local_returncode'):
+                return False
             state = check_contents_for_error(GLOBAL_DATA[gene_id]['local_output'])
             if state is None:
                 print(GLOBAL_DATA[gene_id]['local_output'], flush=True) 

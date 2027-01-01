@@ -62,6 +62,7 @@ Expect a CSV headed `fp_count,fn_count` and one row of counts. Rerunning replace
 
 - Check [the seed and evaluator contract](docs/source/seed_algorithms.rst) and [prompt selection](templates/README.md). Evaluation executes generated Python. Use an isolated environment with limited permissions.
 - `LOCAL` controls evaluation job launch. The Titanic default uses `sbatch`. Setting `LOCAL=true` selects Bash. `LOCAL_LLM` separately controls inference routing. By default the client reads `run_job_outputs/hostname.log` to contact a separate server on port 8137 (override with `LLMGE_PORT`).
+- A local worker that fails to start or aborts stops the run with `LocalJobError`. Keep the generated files and scores and check the [local troubleshooting steps](docs/source/set_up_testing_env.rst) before restarting.
 - The [server](src/server.py) defaults to CUDA with a cluster model path. On Apple Silicon with macOS 15 or later, follow the [experimental MLX instructions](docs/source/set_up_testing_env.rst) to run Qwen3-Coder over loopback and evolve Titanic classifiers locally. Check model access, hardware, hostname and port before running. Switching off `LOCAL_LLM` selects model-specific code paths. Hosted inference support varies by provider.
 - At Georgia Tech, follow the [Slurm guide](scripts/slurm/SETUP.md) to render and review launchers before submitting. The default server launcher also submits an [island controller](docs/source/island_migration.rst).
 

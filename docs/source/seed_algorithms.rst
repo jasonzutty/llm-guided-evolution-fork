@@ -58,10 +58,11 @@ labels in the header. A Titanic example with illustrative counts is
    17,21
 
 Verify the file name, number of columns and objective order with known
-predictions. Test a failing variant too. ``check4results`` checks job output
-for errors and completion and assigns invalid fitness on detected
-failure. A success message with a missing or malformed CSV can break
-result collection.
+predictions. Test a failing variant too. A Python exception in a candidate
+normally leads to invalid fitness. A local launch error or native abort
+raises ``LocalJobError`` and leaves the candidate unscored. A successful
+evaluation must print ``job done`` and write the score CSV. Missing or
+malformed results can break collection.
 
 On a fresh run or restart, the evolutionary loop excludes failed evaluations
 before choosing elites and parents. It keeps up to ``num_elites`` valid
