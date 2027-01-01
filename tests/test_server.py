@@ -110,10 +110,10 @@ def test_default_cuda_batch_processor(monkeypatch):
     monkeypatch.setenv("USE_TF", "0")
     monkeypatch.setenv("USE_TORCH", "1")
     torch, transformers = Mock(__version__="test"), Mock()
-    torch.cuda.device_count.return_value = 1
+    torch.cuda.device_count.return_value = 2
     torch.cuda.is_available.return_value = True
     model = transformers.AutoModelForCausalLM.from_pretrained.return_value.eval.return_value
-    model.hf_device_map = {"layer": 0}
+    model.hf_device_map = {"first_layer": 0, "last_layer": 1}
     pipeline = transformers.pipeline.return_value
     pipeline.return_value = [[{"generated_text": "batched"}]]
     monkeypatch.setitem(sys.modules, "torch", torch)
@@ -123,7 +123,19 @@ def test_default_cuda_batch_processor(monkeypatch):
         task = server.LLMModel._instance.batch_task
         response = client.post("/generate", json={"prompt": "seed"})
         assert response.json()["generated_text"] == "batched"
+    options = transformers.AutoModelForCausalLM.from_pretrained.call_args.kwargs
+    assert options["dtype"] is torch.bfloat16
+    assert options["device_map"] == "auto"
+    assert set(options["max_memory"]) == {0, 1}
     pipeline.assert_called_once_with(
         ["seed"], max_new_tokens=server.LLM_MAX_NEW_TOKENS, temperature=0.7, top_p=0.8,
     )
     assert task.done() and server.LLMModel._instance is None
+
+
+@pytest.mark.parametrize("device_map", [None, {"layer": "cpu"}])
+def test_cuda_rejects_cpu_only_placement(device_map):
+    model = Mock(hf_device_map=device_map)
+    model.parameters.return_value = iter([Mock(device=Mock(type="cpu"))])
+    with pytest.raises(RuntimeError, match="on CPU"):
+        server.LLMModel._validate_cuda_placement(model)

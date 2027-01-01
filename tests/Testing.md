@@ -20,6 +20,18 @@ The [selection tests](operators/test_selection.py) check exact tournament counts
 
 [conftest.py](conftest.py) blocks Python socket connections and DNS lookups unless live tests are enabled. It puts a failing `sbatch` command first on the test process's path unless Slurm is enabled. These checks catch accidental calls. Use an isolated environment for untrusted code.
 
+### Transformers inference with a tiny local model
+
+From the repository root with Python 3.12 and the full experiment dependencies installed, run the [Transformers server tests](test_transformers_server.py).
+
+```bash
+uv run --locked python -m pytest -q tests/test_transformers_server.py
+```
+
+Expect two passes, one for a direct model directory and one for a Hugging Face cache snapshot. Each test builds a temporary one-layer Llama checkpoint and tokenizer, starts the FastAPI app in process and checks two different-length prompts in a single batch. It needs no downloaded weights, credentials or open port. The lightweight test group skips these cases.
+
+On a CUDA node the tests use the server's normal GPU checks. On a machine without CUDA the tests bypass those checks and use CPU inference. A CPU pass verifies loading and generation. Multi-GPU placement and the production model still need a check on an allocated node.
+
 ### MLX sampling without a model
 
 The [sampling regression](test_mlx_sampling.py) checks that bfloat16 rounding at `top_p=0.1` leaves a valid choice, including when token ID 0 leads. The default test environment skips this check. PRs run it separately on Ubuntu using the locked MLX and MLX-LM versions with the CPU backend.
