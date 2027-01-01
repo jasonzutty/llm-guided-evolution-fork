@@ -11,6 +11,8 @@ cat run_job_outputs/launchers/island_controller.sbatch
 
 Regenerate after moving the checkout or changing profiles. The default profile is [pace-ice.txt](pace-ice.txt). To select [ice-hammer.txt](ice-hammer.txt), run `LLMGE_CLUSTER=ice-hammer uv run --locked python -m src.slurm` instead. Generation overwrites `scripts/slurm/slurm_config.yaml` and four files in `run_job_outputs/launchers/`.
 
+Both profiles write generation logs to `run_job_outputs/evolution/slurm-<job_id>.out` and evaluation logs to `run_job_outputs/evaluation/slurm-<job_id>.out`. The [job module](../../src/jobs.py) reads these files to check completion. Regenerate older Ice Hammer launchers before running with this layout.
+
 | File | Purpose |
 | --- | --- |
 | `server.sh` | Start the separate inference server and optionally submit the controller |
