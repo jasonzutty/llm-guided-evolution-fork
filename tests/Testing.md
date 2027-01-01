@@ -18,6 +18,19 @@ The [selection tests](operators/test_selection.py) check exact tournament counts
 
 [conftest.py](conftest.py) blocks Python socket connections and DNS lookups unless live tests are enabled. It puts a failing `sbatch` command first on the test process's path unless Slurm is enabled. These checks catch accidental calls. Use an isolated environment for untrusted code.
 
+### MLX sampling without a model
+
+The [sampling regression](test_mlx_sampling.py) checks that bfloat16 rounding at `top_p=0.1` leaves a valid choice, including when token ID 0 leads. The default test environment skips this check. PRs run it separately on Ubuntu using the locked MLX and MLX-LM versions with the CPU backend.
+
+On Apple Silicon with macOS 15 or later, run it from the repository root with Metal access. This creates a separate environment and may download packages. It needs no model weights, server or dataset.
+
+```bash
+UV_PROJECT_ENVIRONMENT=.cache/mlx-test uv run --locked --only-group test --only-group mlx \
+    python -m pytest -q tests/test_mlx_sampling.py
+```
+
+Expect one passing test. If no Metal device is visible, the test skips before importing MLX.
+
 ### Generated fixtures
 
 Treat [fixtures](fixtures/) as data. Six files intentionally fail to parse, comprising one parent with an unclosed bracket, three mutations and two crossovers. [The inventory check](test_fixture_inventory.py) compares syntax failures with the recorded parent ID and the two baseline tables. A missing method or a runtime type error can occur in otherwise valid Python. The fast lint step excludes the fixture tree.
