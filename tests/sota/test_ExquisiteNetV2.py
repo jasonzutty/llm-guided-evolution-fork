@@ -14,6 +14,21 @@ def network_path(monkeypatch):
     monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), '../../sota/ExquisiteNetV2'))
 
 
+@pytest.mark.parametrize("configured, mps, cuda, expected", [
+    ("cpu", True, True, "cpu"),
+    (None, True, True, "mps"),
+    (None, False, True, "cuda"),
+    (None, False, False, "cpu"),
+])
+def test_training_device(monkeypatch, configured, mps, cuda, expected):
+    import train
+
+    monkeypatch.setattr(train.constants, "DEVICE", configured)
+    monkeypatch.setattr(train.torch.mps, "is_available", lambda: mps)
+    monkeypatch.setattr(train.torch.cuda, "is_available", lambda: cuda)
+    assert train._training_device() == expected
+
+
 def test_model_forward_pass_on_gpu():
     """
     Dead simple test: Can the model run one forward pass on GPU?

@@ -19,7 +19,17 @@ import os
 # src_path = os.path.dirname(os.path.abspath(__file__)) + '/../../src'
 src_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src'))
 sys.path.append(src_path)
-from cfg.constants import *
+from cfg import constants
+
+
+def _training_device():
+    """Honor an explicit device, otherwise detect hardware in this training process."""
+    if constants.DEVICE is not None:
+        return constants.DEVICE
+    if torch.mps.is_available():
+        return "mps"
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
 
 def get_args():
     parser = argparse.ArgumentParser()
@@ -132,9 +142,7 @@ def main():
         )
     }
                 
-    #device = "cuda" if torch.cuda.is_available() else "cpu"
-    # Changes in LLM Guided Code
-    device = DEVICE
+    device = _training_device()
 
     if args.weight is None:
         model = ExquisiteNetV2(class_num, tr_set[0][0].shape[0]).to(device)
@@ -151,8 +159,7 @@ def main():
         opt,
         factor=args.lr_df,
         mode='min',
-        patience=5-1, 
-        verbose=True
+        patience=4,
     )
     
     print()
