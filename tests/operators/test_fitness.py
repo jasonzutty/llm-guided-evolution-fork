@@ -11,9 +11,11 @@ from src import run_improved as runner
 def isolated_runner(monkeypatch):
     for name in ("GLOBAL_DATA", "GLOBAL_DATA_HIST", "LINKED_GENES"):
         monkeypatch.setattr(runner, name, {})
-    monkeypatch.setattr(runner, "load_yaml", lambda: {"gpu_selection": ""})
-    monkeypatch.setattr(runner, "submit_bash", Mock(return_value=(True, "123", None)))
-    monkeypatch.setattr(runner, "check4job_completion", Mock(return_value=True))
+    monkeypatch.setattr(runner, "_generation_command", Mock(return_value="generate"))
+    monkeypatch.setattr(runner, "wait_for_llm_server", Mock(return_value=True))
+    monkeypatch.setattr(runner.jobs, "submit_generation", Mock(side_effect=lambda *_: dict(job_id=None, sub_flag=True)))
+    monkeypatch.setattr(runner.jobs, "wait_for_generation", Mock(wraps=runner.jobs.wait_for_generation))
+    monkeypatch.setattr(runner.jobs, "_poll", Mock(side_effect=AssertionError("unexpected scheduler poll")))
     monkeypatch.setattr(runner, "submit_run", Mock(side_effect=AssertionError("unexpected evaluation")))
 
 
@@ -69,7 +71,7 @@ def test_crossover_resolves_each_parent_independently(monkeypatch, delayed):
     monkeypatch.setattr(runner, "DELAYED_CHECK", delayed)
     left, right = parent(), parent("other")
     right.fitness.values = runner.GLOBAL_DATA["other"]["fitness"] = (7, 3)
-    runner.check4job_completion.side_effect = [True, False]
+    runner.jobs.wait_for_generation.side_effect = [True, False]
     children = runner.toolbox.mate(left, right, llm_model="llama3")
     runner.delayed_mate_check(children)
     assert left[0] not in {"parent", "other"}
@@ -86,9 +88,9 @@ def test_crossover_resolves_each_parent_independently(monkeypatch, delayed):
 def test_delayed_failure_recovers_history(monkeypatch, operation, failure):
     monkeypatch.setattr(runner, "DELAYED_CHECK", True)
     if failure == "submission":
-        runner.submit_bash.return_value = (False, None, None)
+        runner.jobs.submit_generation.side_effect = lambda *_: dict(job_id=None, sub_flag=False)
     else:
-        runner.check4job_completion.return_value = False
+        runner.jobs.wait_for_generation.return_value = False
     first, second = parent(), parent("other")
     runner.GLOBAL_DATA_HIST.update(runner.GLOBAL_DATA)
     runner.GLOBAL_DATA.clear()
@@ -99,7 +101,7 @@ def test_delayed_failure_recovers_history(monkeypatch, operation, failure):
         runner.toolbox.mate(first, second, llm_model="llama3")
         runner.delayed_mate_check([first, second])
     if failure == "submission":
-        runner.check4job_completion.assert_not_called()
+        runner.jobs._poll.assert_not_called()
     assert [first[0], second[0]] == ["parent", "other"]
     runner.check_and_update_fitness([first, second])
     assert first.fitness.values == second.fitness.values == (3, 7)
@@ -124,9 +126,9 @@ def test_timeout_only_penalizes_pending_child(monkeypatch):
                                        start_time=0, fitness=None)
     cancel = Mock()
     monkeypatch.setattr(runner, "check4results", Mock())
-    monkeypatch.setattr(runner, "cancel_eval_job", cancel)
+    monkeypatch.setattr(runner.jobs, "cancel_evaluation", cancel)
     runner.check_and_update_fitness([unchanged, child], timeout=1)
     cancel.assert_called_once()
-    assert cancel.call_args.args[0] == "child"
+    assert cancel.call_args.args[0] is runner.GLOBAL_DATA["child"]
     assert child.fitness.values == runner.INVALID_FITNESS_MAX
     assert unchanged.fitness.values == (3, 7)
