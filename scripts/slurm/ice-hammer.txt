@@ -34,7 +34,6 @@ python-bash-script
 ------
 #!/bin/bash
 #SBATCH --job-name=evaluateGene
-#SBATCH --output=run_job_outputs/evaluation/slurm-%j.out
 #SBATCH --ntasks=2
 #SBATCH -c 16
 #SBATCH --mem=160G                                                
@@ -48,7 +47,6 @@ llm-bash-script
 ------
 #!/bin/bash
 #SBATCH --job-name=llm_oper
-#SBATCH --output=run_job_outputs/evolution/slurm-%j.out
 #SBATCH --time=5-00:00
 #SBATCH --gres=gpu:2
 #SBATCH -C {}

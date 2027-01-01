@@ -14,23 +14,9 @@ The default suite checks migration examples, the frozen fixture inventory, opera
 
 The [fitness tests](operators/test_fitness.py) use DEAP individuals with simulated jobs. They check that unchanged clones retain their scores, new children are evaluated once, failed variation restores the correct parent, and saved scores survive a checkpoint reload.
 
-The [job tests](operators/test_jobs.py) cover Bash and Slurm execution, including worker failures and candidate exceptions. They also check that importing the runner and MLX clients leaves PyTorch unloaded. With the full dependencies installed, run `uv run --locked python -m pytest -q --run-training tests/sota/test_ExquisiteNetV2.py::test_training_device` to check device selection without a dataset or GPU.
-
 The [selection tests](operators/test_selection.py) check exact tournament counts, verify that Pareto rank takes priority over crowding and updates when the pool changes, and run the generation loop with simulated variation. They reproduce three valid Titanic candidates out of eight, resume with two elites, and cover a sole survivor and the one-batch recovery limit.
 
 [conftest.py](conftest.py) blocks Python socket connections and DNS lookups unless live tests are enabled. It puts a failing `sbatch` command first on the test process's path unless Slurm is enabled. These checks catch accidental calls. Use an isolated environment for untrusted code.
-
-### Transformers inference with a tiny local model
-
-From the repository root with Python 3.12 and the full experiment dependencies installed, run the [Transformers server tests](test_transformers_server.py).
-
-```bash
-uv run --locked python -m pytest -q tests/test_transformers_server.py
-```
-
-Expect two passes, one for a direct model directory and one for a Hugging Face cache snapshot. Each test builds a temporary one-layer Llama checkpoint and tokenizer, starts the FastAPI app in process and checks two different-length prompts in a single batch. It needs no downloaded weights, credentials or open port. The lightweight test group skips these cases.
-
-On a CUDA node the tests use the server's normal GPU checks. On a machine without CUDA the tests bypass those checks and use CPU inference. A CPU pass verifies loading and generation. Multi-GPU placement and the production model still need a check on an allocated node.
 
 ### MLX sampling without a model
 

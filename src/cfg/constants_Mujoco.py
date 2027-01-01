@@ -1,6 +1,7 @@
 import os
 import sys
 import numpy as np
+import torch
 import platform
 import yaml
 
@@ -93,9 +94,9 @@ else:
 	RUN_COMMAND = 'sbatch'
 	DELAYED_CHECK = True
 
-MACOS = platform.system() == "Darwin"
-# Stable Baselines3 selects the device in the MuJoCo training process.
-DEVICE = None
+#: Whether host uses macOS
+MACOS = False
+DEVICE = 'cuda' if getattr(torch, "cuda", None) is not None and torch.cuda.is_available() else 'cpu'
 
 # Available LLM identifiers.
 LLM_QWEN = 'qwen25'
@@ -120,7 +121,7 @@ FORBIDDEN_PATTERNS = [
         ("shared_net", "uses removed/unstable SB3 MlpExtractor internals"),
     ]
 #: Python run command (uses uv for dependency management)
-UV_PYTHON = f"env -u VIRTUAL_ENV uv run --locked --isolated --project {MUJOCO_EVAL_PROJECT_DIR} python"
+UV_PYTHON = f"env -u VIRTUAL_ENV uv run --isolated --project {MUJOCO_EVAL_PROJECT_DIR} python"
 
 # resolves to {MODEL}_{gene_id}; train_rl.py expects models.network_<gene_id>
 RUNLINE_TMP = "{}_{}"

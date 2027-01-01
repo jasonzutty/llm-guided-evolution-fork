@@ -1,7 +1,7 @@
 import os
-import platform
 import sys
 import numpy as np
+import torch
 
 # ROOT_DIR = "/home/hice1/amcdaniel39/scratch/llm-guided-evolution-fork"
 root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -15,7 +15,6 @@ SLURM_CONFIG_DIR = os.getenv(
 )
 CLUSTER = os.getenv("LLMGE_CLUSTER", "ice-hammer")
 PORT = int(os.getenv("LLMGE_PORT", "8137"))
-SLURM_OUTPUT_PATH = "run_job_outputs/"
 # NOTE: this is for testing, the point-transformers sota folder should be used
 DATA_PATH = os.path.join(ROOT_DIR, "data/titanic")
 SOTA_ROOT = os.getenv("LLMGE_SOTA_ROOT", sota_root)
@@ -60,10 +59,19 @@ if LOCAL:
 else: 
 	RUN_COMMAND = 'sbatch'
 	DELAYED_CHECK = True
-MACOS = platform.system() == "Darwin"
-# The point cloud trainer selects CUDA or CPU in its own process.
-DEVICE = None
-
+MACOS = False
+RUNLINE_AMP = ''
+if torch.mps.is_available():
+	DEVICE = 'mps'
+	MACOS = True
+	RUNLINE_AMP = "-amp"
+elif torch.cuda.is_available():
+	DEVICE = 'cuda'
+else:
+	DEVICE = 'cpu'
+# ExquisiteNetV2
+# RUNLINE_TMP = f"-data {DATA_PATH} -end_lr 0.001 -seed 21 -val_r 0.2 {RUNLINE_AMP} -epoch 200"
+# EVAL_RUNLINE = 'python {} -bs 216 -network "models.llmge_models.{MODEL}_{}" {}
 # Point-Transformers
 RUNLINE_TMP = 'model.file={}_{}.py'
 EVAL_RUNLINE = 'uv run python {} {}'

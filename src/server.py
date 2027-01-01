@@ -52,24 +52,6 @@ class LLMModel:
                 "Check the Slurm GPU request, CUDA module, and uv/torch environment."
             )
     
-    @staticmethod
-    def _validate_cuda_placement(model):
-        """Reject an entirely CPU-resident model after automatic placement."""
-        hf_device_map = getattr(model, "hf_device_map", None)
-        if hf_device_map is not None:
-            print(f"model device map={hf_device_map}", flush=True)
-            if all(str(device) == "cpu" for device in hf_device_map.values()):
-                raise RuntimeError(
-                    "Transformers placed the entire model on CPU despite CUDA being available."
-                )
-        else:
-            first_param_device = next(model.parameters()).device
-            print(f"model first parameter device={first_param_device}", flush=True)
-            if first_param_device.type == "cpu":
-                raise RuntimeError(
-                    "Transformers placed the model on CPU despite CUDA being available."
-                )
-
     def __new__(cls):
         if cls._instance is None:
             with cls._lock:
@@ -106,15 +88,28 @@ class LLMModel:
         self.model = transformers.AutoModelForCausalLM.from_pretrained(
             model_path,
             trust_remote_code=True,
-            dtype=torch.bfloat16,
+            torch_dtype=torch.bfloat16,
             device_map="auto",
             max_memory=max_memory,
             attn_implementation="sdpa" # faster inference
         ).eval()
         print("model loaded", flush=True)
-        self._validate_cuda_placement(self.model)
+        hf_device_map = getattr(self.model, "hf_device_map", None)
+        if hf_device_map is not None:
+            print(f"model device map={hf_device_map}", flush=True)
+            if all(str(device) == "cpu" for device in hf_device_map.values()):
+                raise RuntimeError(
+                    "Transformers placed the entire model on CPU despite CUDA being available."
+                )
+        else:
+            first_param_device = next(self.model.parameters()).device
+            print(f"model first parameter device={first_param_device}", flush=True)
+            if first_param_device.type == "cpu":
+                raise RuntimeError(
+                    "Transformers placed the model on CPU despite CUDA being available."
+                )
 
-        self.tokenizer = transformers.AutoTokenizer.from_pretrained(model_path)
+        self.tokenizer = transformers.AutoTokenizer.from_pretrained(MODEL_PATH)
         print("tokenizer created", flush=True)
         
         # decoder-only models need left padding for correct generation order

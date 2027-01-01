@@ -43,21 +43,9 @@ order ``fp_count,fn_count``. This requires no inference. A missing
 The validation split happens after preprocessing. Use this run to verify
 the pipeline before interpreting research results.
 
-Choose an experiment environment
---------------------------------
-
-The full experiment environment uses PyTorch 2.7.0, torchvision 0.22.0
-and Transformers 5.27.1 on both Apple Silicon and Linux. The optional
-``mlx`` group adds MLX and MLX-LM on Apple Silicon. The MuJoCo evaluator
-in ``sota/MujocoRL/eval_env`` shares the root ``uv.lock`` and runs with
-``uv run --locked --isolated``. The default installation omits MuJoCo.
-
-For live runs, choose :doc:`job execution <api_docs/jobs>` with ``LOCAL``
-and inference routing with ``LOCAL_LLM``. The :doc:`defaults <api_docs/constants>`
-submit jobs to Slurm and use a separate CUDA server with cluster weights.
-With ``LOCAL_LLM=true``, the :func:`client <src.llm_utils.wait_for_llm_server>`
-checks the server before generation and caches a successful check. A
-health response alone does not verify that the model can generate.
+For live runs, see :doc:`api_docs/constants`. The default server uses
+CUDA and the configured cluster weights. Scoring the seed does not
+exercise inference.
 
 For the PACE-ICE test environment, follow :doc:`github_actions_runner`
 to register the runner, configure data access and reconnect with tmux.
@@ -115,17 +103,9 @@ variants in ``sota/Titanic/models/llmge_models/`` and scores in
 ``sota/Titanic/results/``. Reusing the directories resumes from existing
 checkpoints. Stop the server with Ctrl-C when finished.
 
-Job failures
-------------
-
-If :exc:`src.jobs.JobError` stops the run, check the reported script,
-server or Slurm log. A failed readiness check, rejected submission or
-detected worker abort leaves the candidate unscored. Keep the scripts,
-candidates and scores. A restart uses the last complete checkpoint. If
-none exists, starting again can repeat all initial model requests.
-
 On Apple Silicon, an older PyTorch runtime could abort with
-``OMP: Error #179`` when reopening shared memory. To update an existing
-environment, wait for its jobs to finish and run ``uv sync --locked --python 3.12``
+``OMP: Error #179`` when reopening shared memory. The full environment now
+uses PyTorch 2.7.0 and torchvision 0.22.0 on this platform. Once any jobs
+using the environment have finished, run ``uv sync --locked --python 3.12``
 from the repository root. Include ``--group mlx`` if that environment also
 hosts the MLX server. The separate MLX-only server above needs no PyTorch.
