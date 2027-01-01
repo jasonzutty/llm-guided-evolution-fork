@@ -1,5 +1,7 @@
 **Generated networks in this checkout.** From `sota/ExquisiteNetV2/`, add `-variant_dir variants -network network_example` to the training command below to import `variants/network_example.py`. Use a trusted module that defines `ExquisiteNetV2` and `get_optimizer`. Prepare CIFAR-10 and create `results/` first. Training writes to `weight/example/` and `results/example_results.txt`. MLX handles language model inference only. This trainer still uses PyTorch.
 
+The trainer uses an explicit `DEVICE` from the active configuration when set. With the default `DEVICE = None`, it checks for MPS, then CUDA, then falls back to CPU. Only the training process needs to probe for a device.
+
 > **Upstream research reference.** This CIFAR-10 experiment predates the active [Titanic example](../Titanic/readme.md). The commands and reported results below describe the original project.
 
 

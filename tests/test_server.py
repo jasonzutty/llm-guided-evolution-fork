@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, Mock, call
 import pytest
 from fastapi.testclient import TestClient
 
-from src import llm_utils, run_improved, server
+from src import llm_utils, server
 
 
 def test_mlx_generation(monkeypatch):
@@ -64,35 +64,43 @@ def test_mlx_requires_visible_gpu(monkeypatch):
         pass
 
 
-def test_mlx_local_runner(monkeypatch, tmp_path):
+def test_mlx_local_client(monkeypatch):
     monkeypatch.setenv("LLMGE_BACKEND", "mlx")
-    monkeypatch.setattr(run_improved, "LOCAL", True)
+    monkeypatch.setattr(llm_utils, "LOCAL", True)
     monkeypatch.setattr(llm_utils, "LOCAL_LLM", True)
+    monkeypatch.setattr(llm_utils, "AVAILABLE_LLM_MODELS", ["mlx"])
+    llm_utils.validate_model("mlx")
     monkeypatch.setattr(llm_utils, "PORT", 8765)
     post = Mock()
     post.return_value.status_code = 200
     post.return_value.json.return_value = {"generated_text": "answer"}
     monkeypatch.setattr(llm_utils.requests, "post", post)
-    config = run_improved.load_yaml(tmp_path)
-    for key in ("llm_bash_script", "python_bash_script"):
-        assert config[key].format("command").endswith("command\n")
     generate, _ = llm_utils.get_llm_code_generator("mlx")
     assert generate("question") == "answer"
     assert post.call_args.args == ("http://127.0.0.1:8765/generate",)
 
 
+@pytest.mark.parametrize("local, local_llm", [(False, True), (True, False)])
+def test_mlx_requires_local_execution_and_inference(monkeypatch, local, local_llm):
+    monkeypatch.setenv("LLMGE_BACKEND", "mlx")
+    monkeypatch.setattr(llm_utils, "LOCAL", local)
+    monkeypatch.setattr(llm_utils, "LOCAL_LLM", local_llm)
+    with pytest.raises(ValueError, match="MLX requires"):
+        llm_utils.validate_model("mlx")
+
+
 @pytest.mark.parametrize("backend, ready", [("cuda", False), ("mlx", True)])
 def test_mlx_readiness(monkeypatch, backend, ready):
     monkeypatch.setenv("LLMGE_BACKEND", "mlx")
-    monkeypatch.setattr(run_improved, "LOCAL_LLM", True)
-    monkeypatch.setattr(run_improved, "LLM_SERVER_READY", False)
+    monkeypatch.setattr(llm_utils, "LOCAL_LLM", True)
+    monkeypatch.setattr(llm_utils, "LLM_SERVER_READY", False)
     urlopen = MagicMock()
     response = urlopen.return_value.__enter__.return_value
     response.status = 200
     response.read.return_value = '{"backend": "' + backend + '"}'
-    monkeypatch.setattr(run_improved.urllib.request, "urlopen", urlopen)
-    assert run_improved.wait_for_llm_server() is ready
-    urlopen.assert_called_once_with(f"http://127.0.0.1:{run_improved.PORT}/", timeout=5)
+    monkeypatch.setattr(llm_utils.urllib.request, "urlopen", urlopen)
+    assert llm_utils.wait_for_llm_server() is ready
+    urlopen.assert_called_once_with(f"http://127.0.0.1:{llm_utils.PORT}/", timeout=5)
 
 
 def test_default_cuda_batch_processor(monkeypatch):

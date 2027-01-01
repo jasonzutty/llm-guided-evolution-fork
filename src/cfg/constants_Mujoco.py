@@ -1,7 +1,6 @@
 import os
 import sys
 import numpy as np
-import torch
 import platform
 import yaml
 
@@ -94,9 +93,9 @@ else:
 	RUN_COMMAND = 'sbatch'
 	DELAYED_CHECK = True
 
-#: Whether host uses macOS
-MACOS = False
-DEVICE = 'cuda' if getattr(torch, "cuda", None) is not None and torch.cuda.is_available() else 'cpu'
+MACOS = platform.system() == "Darwin"
+# Stable Baselines3 selects the device in the MuJoCo training process.
+DEVICE = None
 
 # Available LLM identifiers.
 LLM_QWEN = 'qwen25'

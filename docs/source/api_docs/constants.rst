@@ -13,10 +13,10 @@ before starting the relevant processes.
      - Effect
    * - ``LOCAL``
      - ``false``
-     - Submit jobs with Slurm. True selects Bash.
+     - Submit generation and evaluation jobs to Slurm. True runs both directly with Bash.
    * - ``LOCAL_LLM``
      - ``true``
-     - Send generation requests to the separate inference service.
+     - Check the separate inference service and send model requests to it. False selects model-specific clients.
    * - ``LLMGE_BACKEND``
      - ``cuda``
      - Select ``mlx`` on both server and client for local Apple Silicon inference.
@@ -33,7 +33,23 @@ before starting the relevant processes.
      - ``2400``
      - Limit the wait for an evaluation result.
 
+For MLX, set both ``LOCAL`` and ``LOCAL_LLM`` to ``true``. The client checks
+that the server on ``127.0.0.1`` reports the MLX backend.
+
 The DeepSeek client defaults to port 8000 unless passed a URL directly.
 Check the selected client before changing backends.
+
+Device selection
+----------------
+
+The Titanic, island migration, MuJoCo and point cloud configurations all
+set ``DEVICE = None`` in Python by default. Importing a configuration
+leaves PyTorch unloaded. The trainer chooses a device where the job runs,
+which may be a different machine from the controller.
+
+ExquisiteNetV2 honors an explicit ``DEVICE`` and otherwise checks MPS, CUDA
+and CPU in that order. Titanic uses scikit-learn on the CPU. MuJoCo
+delegates to Stable Baselines3, and the point cloud classifier selects
+CUDA or CPU itself.
 
 For problem-specific settings, see :doc:`../seed_algorithms`.

@@ -8,6 +8,7 @@ Function references come from the checkout's docstrings. The active
    :maxdepth: 1
 
    api_docs/run_improved
+   api_docs/jobs
    api_docs/selection
    api_docs/llm_mutation
    api_docs/llm_crossover

@@ -43,6 +43,10 @@ settings consistent in the configuration used by every process.
 * ``FITNESS_WEIGHTS`` gives the number, order and direction of objectives.
   Negative weights minimize. Titanic minimizes both error counts.
 
+Let the trainer or evaluator choose a device where the job runs. Keep
+hardware probes out of the :doc:`configuration <api_docs/constants>`
+so the controller can run on a different machine.
+
 3. Return a result
 ------------------
 
@@ -58,10 +62,11 @@ labels in the header. A Titanic example with illustrative counts is
    17,21
 
 Verify the file name, number of columns and objective order with known
-predictions. Test a failing variant too. ``check4results`` checks job output
-for errors and completion and assigns invalid fitness on detected
-failure. A success message with a missing or malformed CSV can break
-result collection.
+predictions. Test a failing variant too. A Python exception in a candidate
+normally leads to invalid fitness. The :doc:`job module <api_docs/jobs>`
+raises :exc:`src.jobs.JobError` on a failed submission or detected worker
+abort, leaving the candidate unscored. Missing or malformed score files
+can also break collection.
 
 On a fresh run or restart, the evolutionary loop excludes failed evaluations
 before choosing elites and parents. It keeps up to ``num_elites`` valid
