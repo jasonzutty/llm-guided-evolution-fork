@@ -1,6 +1,6 @@
 import os
+import platform
 import numpy as np
-import torch
 import yaml
 
 # Whether we are running on PACE-ICE (True) or ICEHAMMER (False)
@@ -44,15 +44,9 @@ else:
     RUN_COMMAND = 'sbatch'
     DELAYED_CHECK = True
 
-#: Whether host uses macOS (True) and should use mps, or not (False) and should use cpu or cuda depending on what is available
-MACOS = False
-if torch.mps.is_available():
-    DEVICE = 'mps'
-    MACOS = True
-elif torch.cuda.is_available():
-    DEVICE = 'cuda'
-else:
-    DEVICE = 'cpu'
+MACOS = platform.system() == "Darwin"
+# The ExquisiteNetV2 trainer selects a device unless an override is set.
+DEVICE = None
 
 # AVAILABLE LLMs
 LLM_QWEN = 'qwen25'
