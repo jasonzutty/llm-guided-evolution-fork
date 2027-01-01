@@ -4,7 +4,7 @@
 
 LLM Guided Evolution (LLM-GE) is a research framework for using large language models to guide evolutionary search. **What would you like to evolve, and how will you tell if it improved?** A candidate might be a neural network architecture, a control policy, or a natural-language prompt.
 
-The original work explored neural architecture search. Researchers have since used LLM-GE to study both the solutions that emerge and the search process itself. For example, if two automated judges disagree about the same response, does the choice of judge change which prompts survive?
+The original work explored neural architecture search. Researchers have since used LLM-GE to study both the solutions that emerge and the search process itself.
 
 ## How guided evolution works
 
@@ -19,11 +19,11 @@ In this repository, [Evolution of Thought](templates/EoT/EoT.txt) can also feed 
 
 | Research problem | What changes across generations? | How is it evaluated? | Where to look |
 | --- | --- | --- | --- |
-| Titanic classification | A classifier | Count false positives and false negatives separately | [Default local example](sota/Titanic/readme.md) |
+| Titanic classification | A classifier | Count false positives and false negatives separately | [First experiment on a CPU or PACE-ICE](sota/Titanic/readme.md) |
+| CIFAR-10 image classification | The architecture of an ExquisiteNetV2 network | Measure validation accuracy and count model parameters | [Network](sota/ExquisiteNetV2/network.py) and [training instructions](sota/ExquisiteNetV2/README.md) |
 | MuJoCo locomotion | A policy network and PPO training settings | Run the trained policy in simulation and measure episode rewards | [Experimental policy](sota/MujocoRL/network.py) and [evaluator](sota/MujocoRL/eval.py) |
-| Jailbreaking research | The text of a prompt | Give the prompt to a target model and have judges assess the resulting responses | [Jailbreaking team’s fork](https://github.com/25DanielG/llm-guided-evolution-jailbreak) |
 
-Prompts play two different roles here. In Titanic, a [prompt template](templates/README.md) tells the LLM how to change a classifier. In the jailbreaking team's experiments, **the prompt itself is the candidate**. Its fitness depends on the responses it elicits. That experiment uses a separate fork.
+Titanic is the default problem. The [CIFAR-10 trainer](sota/ExquisiteNetV2/train.py) can train individual network variants. A full CIFAR-10 evolution needs a problem configuration and an adapter that writes the selected scores in the CSV format the [runner](src/run_improved.py) reads.
 
 ## Getting started
 
@@ -69,7 +69,6 @@ Expect a CSV headed `fp_count,fn_count` and one row of counts. Rerunning replace
 
 | Task | Start here |
 | --- | --- |
-| Explore the original CIFAR-10 work | [ExquisiteNetV2](sota/ExquisiteNetV2/README.md) |
 | Investigate point cloud experiments | [Point cloud status](docs/source/point_cloud.rst) and [historical walkthrough](docs/archive/point_cloud.rst) |
 | Inspect completed runs | [Analysis pipeline](analysis/PIPELINE.md) |
 | Run tests or diagnose CI | [Tests](tests/Testing.md), [PACE runner setup](docs/source/github_actions_runner.rst) and [workflows](.github/workflows/) |
@@ -79,8 +78,14 @@ Workflow triggers and permissions live in `.github/workflows/`. Update the match
 
 Keep comments, docstrings and guides aligned with behavior in the same change. Report which examples you verified and any limitations.
 
-## Research background
+## Publications using LLM-GE
 
-[LLM Guided Evolution – The Automation of Models Advancing Models](docs/assets/paper/LLM_Guided_Evolution___The_Automation_of_Models_Advancing_Models.pdf) describes the original research. The animation below shows an earlier [ExquisiteNetV2](https://github.com/shyhyawJou/ExquisiteNetV2) experiment. See also [DeepMind’s AlphaEvolve overview](https://deepmind.google/discover/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/).
+- Clint Morris, Michael Jurado and Jason Zutty. [LLM Guided Evolution – The Automation of Models Advancing Models](https://doi.org/10.1145/3638529.3654178). GECCO 2024. Introduces LLM-GE and evolves image classifiers on CIFAR-10. [Read the paper (PDF)](docs/assets/paper/LLM_Guided_Evolution___The_Automation_of_Models_Advancing_Models.pdf).
+- YiMing Yu and Jason Zutty. [LLM-Guided Evolution: An Autonomous Model Optimization for Object Detection](https://doi.org/10.1145/3712255.3734340). GECCO 2025 Companion. Extends LLM-GE to evolve YOLO object detectors on KITTI.
+- YiMing Yu and Jason Zutty. [A Comparison and Analysis of LLM Agents within the Context of An LLM-Guided Evolution for Object Detection](https://doi.org/10.1145/3712255.3726669). GECCO 2025 Companion. Compares how different language models guide the search for detector architectures.
+
+The animation shows an early LLM-GE run with [ExquisiteNetV2](https://github.com/shyhyawJou/ExquisiteNetV2) on CIFAR-10.
 
 ![Evolution of an ExquisiteNetV2 model](docs/assets/ge_run1.gif)
+
+For related work on evolutionary search, see [DeepMind’s AlphaEvolve overview](https://deepmind.google/discover/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/).
