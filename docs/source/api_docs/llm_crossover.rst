@@ -1,7 +1,7 @@
 llm\_crossover module
 =====================
 
-.. automodule:: llm_crossover
+.. automodule:: src.llm_crossover
    :members:
    :show-inheritance:
    :undoc-members:

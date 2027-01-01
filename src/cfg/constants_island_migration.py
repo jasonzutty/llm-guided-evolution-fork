@@ -14,7 +14,7 @@ sota_root = os.path.join(root_dir, "sota", "ExquisiteNetV2")
 ROOT_DIR = os.getenv("LLMGE_ROOT_DIR", root_dir)
 SLURM_CONFIG_DIR = os.getenv(
     "LLMGE_SLURM_CONFIG_DIR",
-    os.path.join(ROOT_DIR, "slurm-config"),
+    os.path.join(ROOT_DIR, "scripts", "slurm"),
 )
 CLUSTER = os.getenv("LLMGE_CLUSTER", "pace-ice")
 PORT = int(os.getenv("LLMGE_PORT", "8137"))

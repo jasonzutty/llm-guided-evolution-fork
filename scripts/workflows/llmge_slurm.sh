@@ -2,9 +2,10 @@
 set -euo pipefail
 
 SERVER_JOB_NAME="${SERVER_JOB_NAME:-LLMGE01_Server}"
-SERVER_PORT="${SERVER_PORT:-2244}"
-SLURM_TEST_SCRIPT="${SLURM_TEST_SCRIPT:-slurm-submit-test.sh}"
-SERVER_SCRIPT="${SERVER_SCRIPT:-server.sh}"
+export LLMGE_PORT="${SERVER_PORT:-${LLMGE_PORT:-8137}}"
+SERVER_PORT="$LLMGE_PORT"
+SLURM_TEST_SCRIPT="${SLURM_TEST_SCRIPT:-scripts/slurm/slurm-submit-test.sh}"
+SERVER_SCRIPT="${SERVER_SCRIPT:-run_job_outputs/launchers/server.sh}"
 REUSED_RUNNING_SERVER="false"
 
 check_slurm_connectivity() {
@@ -57,26 +58,26 @@ prepare_titanic_data() {
 }
 
 connectivity_check() {
-  echo "Waiting for hostname.log..."
+  echo "Waiting for run_job_outputs/hostname.log..."
 
   for i in {1..120}; do
-    if [ -s hostname.log ]; then
-      SERVER_HOSTNAME=$(cat hostname.log)
+    if [ -s run_job_outputs/hostname.log ]; then
+      SERVER_HOSTNAME=$(cat run_job_outputs/hostname.log)
       echo "Server hostname: $SERVER_HOSTNAME"
       break
     fi
 
-    echo "hostname.log not ready yet... ($i/120)"
+    echo "run_job_outputs/hostname.log not ready yet... ($i/120)"
     sleep 10
   done
 
-  if [ ! -s hostname.log ]; then
-    echo "ERROR: hostname.log was not created"
+  if [ ! -s run_job_outputs/hostname.log ]; then
+    echo "ERROR: run_job_outputs/hostname.log was not created"
     sacct -j "$SERVER_JOB_ID" --format=JobID,JobName,State,ExitCode,Elapsed
     return 1
   fi
 
-  SERVER_HOSTNAME=$(cat hostname.log)
+  SERVER_HOSTNAME=$(cat run_job_outputs/hostname.log)
   SERVER_SHORT_HOSTNAME="${SERVER_HOSTNAME%%.*}"
   SERVER_URL=""
 
@@ -104,8 +105,8 @@ connectivity_check() {
   fi
 
   echo "LLM server verified successfully"
-  cp hostname.log .cache/hostname.log
-  echo "Saved hostname.log to .cache/hostname.log"
+  cp run_job_outputs/hostname.log .cache/hostname.log
+  echo "Saved run_job_outputs/hostname.log to .cache/hostname.log"
 }
 
 start_llm_server() {
@@ -121,19 +122,19 @@ start_llm_server() {
 
   if [ -n "$SERVER_JOB_ID" ]; then
     echo "Found existing running server job: $SERVER_JOB_ID"
-    echo "Checking for hostname.log..."
+    echo "Checking for run_job_outputs/hostname.log..."
 
     if [ -s .cache/hostname.log ]; then
-      cp .cache/hostname.log hostname.log
-      echo "Copied .cache/hostname.log to hostname.log"
-    elif [ -s hostname.log ]; then
-      echo "Using existing hostname.log"
+      cp .cache/hostname.log run_job_outputs/hostname.log
+      echo "Copied .cache/hostname.log to run_job_outputs/hostname.log"
+    elif [ -s run_job_outputs/hostname.log ]; then
+      echo "Using existing run_job_outputs/hostname.log"
     else
-      echo "ERROR: hostname.log not found for running server job."
+      echo "ERROR: run_job_outputs/hostname.log not found for running server job."
       exit 1
     fi
 
-    if [ -s hostname.log ]; then
+    if [ -s run_job_outputs/hostname.log ]; then
       if ! connectivity_check; then
         echo "Connectivity check failed for existing running job; proceeding to fallback server startup path."
         SERVER_JOB_ID=""
@@ -158,7 +159,7 @@ start_llm_server() {
     else
       echo "No existing ${SERVER_JOB_NAME} job found."
       echo "Submitting new LLM server job..."
-      rm -f hostname.log
+      rm -f run_job_outputs/hostname.log
       SERVER_JOB_ID=$(sbatch --parsable "$SERVER_SCRIPT")
       echo "Submitted server job: $SERVER_JOB_ID"
     fi
@@ -283,6 +284,8 @@ PY
 check_slurm_connectivity
 prepare_runner_paths
 prepare_titanic_data
+uv run python -m src.slurm
+export SUBMIT_ISLAND_CONTROLLER=0
 start_llm_server
 submit_test_job
 monitor_test_job

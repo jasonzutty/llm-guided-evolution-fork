@@ -1,28 +1,39 @@
-.. LLM-GE documentation master file, created by
-   sphinx-quickstart on Mon May  5 22:08:05 2025.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
+LLM Guided Evolution
+====================
 
-LLM-GE documentation
-####################
+LLM-GE uses language models to propose variations on candidate solutions.
+A problem-specific evaluator scores the candidates, and selection uses
+those results to shape the next generation.
 
-Welcome to the documentation for Large Language Model \(LLM\) Guided Evolution \(GE\).
+What evolves depends on the experiment. In Titanic, a prompt guides changes
+to a classifier. In the jailbreaking team's fork, the prompt itself
+evolves and judges assess the responses it elicits.
 
+Start with :doc:`set_up_testing_env` to score the Titanic seed locally.
+For a new experiment, begin with :doc:`seed_algorithms`. For a comparison
+across populations, see :doc:`island_migration`.
 
 .. toctree::
    :maxdepth: 2
-   :caption: Contents:
+   :caption: Experiment guides
 
+   set_up_testing_env
    seed_algorithms
-   point_cloud
    island_migration
-   set_up_test_env
-   github_actions_runner
-   github_page_cicd_setup
-   github_page_cicd
-   cicd_slurm_testing_architecture
+   point_cloud
    api
 
+.. toctree::
+   :maxdepth: 1
+   :caption: Maintainer guides
 
+   github_page_cicd_setup
+   github_page_cicd
+   github_actions_runner
+   cicd_slurm_testing_architecture
 
+.. toctree::
+   :maxdepth: 1
+   :caption: Research archive
 
+   point_cloud_history

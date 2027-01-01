@@ -42,7 +42,7 @@ PORT = 8169
 CLUSTER = "pace-ice"
 LLM_MODEL = 'llama3.3'
 ENVIRONMENT_DIR = os.path.join(ROOT_DIR, ".venv")
-SLURM_CONFIG_DIR = os.path.join(ROOT_DIR, "slurm-config/")
+SLURM_CONFIG_DIR = os.path.join(ROOT_DIR, "scripts", "slurm")
 _slurm_config_path = os.path.join(SLURM_CONFIG_DIR, 'slurm_config.yaml')
 if os.path.exists(_slurm_config_path):
     with open(_slurm_config_path, 'r') as _f:
@@ -58,7 +58,7 @@ else:
     LLM_BASH_SCRIPT_TEMPLATE = ''
     ISLANDS_BASH_SCRIPT_TEMPLATE = ''
 LOCAL_LLM = True
-HOSTNAME_DIR = os.path.join(ROOT_DIR, "hostname.log")
+HOSTNAME_DIR = os.path.join(ROOT_DIR, "run_job_outputs", "hostname.log")
 
 # Multi-island settings used by islands_wrapper.py.
 GLOBAL_DATA_PATH = "global_data"

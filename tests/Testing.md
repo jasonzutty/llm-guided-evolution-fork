@@ -1,22 +1,52 @@
-# Testing Documentation
+# Testing LLM-GE
 
-## Overview
-We have created unit tests dedicated to core functionalities of LLMGE. The unit tests help to validate critical stages of the evolutionary pipeline
-such as the individual evaluation and the LLM-guided crossover. These tests help to ensure that the models being generate are valid Python
-containing a valid class and methods. And are producing FP/FN results during the evalution on the Titantic dataset. These tests are built using pytest and some tests will require you to be on the Pace Ice cluster where an LLM server can be started.
+## Offline checks for pull requests
 
-## The Unit Tests
-### test_individuals.py
-This unit test focuses on the validity and evaluation on the individuals. Each individual will generate a python file, which contains the 'Model' with the required methods. The unit test will verify that each individual parses as valid python, containing the expected class structure, and produces bounded FP/FN results when evaluated by 'eval.py'.
+From the repository root with Python 3.12 and uv, run the same lint and test entry point as CI.
 
-### test_crossover.py
-Tests the LLM-guided crossover function on pairs of frozen individuals. Given gene x and gene y, 'llm_crossover.py' submits their differing code segments to the LLM server to generate a new crossed individual. The unit test checks that the crossover script runs successfully, produces an output file, and that the resulting crossed individual is valid Python containing a `Model` class with the right methods. Pairs are randomly sampled from all possible combinations of the frozen individuals.
+```bash
+scripts/workflows/python_app.sh
+```
 
-## Prerequistes
-What is required before running:
-- The LLM server is started automatically when pytest starts. If `hostname.log` already points to a ready server, pytest reuses it.
-- On Pace Ice, pytest submits `server.sh` through Slurm without starting the island controller.
-- To disable automatic server startup for collection or non-LLM debugging, run with `LLMGE_AUTO_START_SERVER=0`.
+The initial sync can fetch locked packages. The `test` group includes pytest, flake8, DEAP, NumPy, PyYAML, Requests, FastAPI and HTTPX with their dependencies. It skips the model, GPU, training and dataset packages. The script runs lint and tests with uv offline after installation. For just the tests, run `uv run --locked --only-group test python -m pytest -q`. Plain `pytest` in that environment runs the same default selection.
 
-## Running the Tests
-uv run pytest tests/ -v
+The default suite checks migration examples, the frozen fixture inventory, operator behavior, result handling and PR workflow settings. It replaces model responses while exercising prompt construction, response extraction and variant assembly. It needs no API key, GPU, Titanic data, model download, server or scheduler. Deselected cases are listed below.
+
+The [fitness tests](operators/test_fitness.py) use DEAP individuals with simulated jobs. They check that unchanged clones retain their scores, new children are evaluated once, failed variation restores the correct parent, and saved scores survive a checkpoint reload.
+
+[conftest.py](conftest.py) blocks Python socket connections and DNS lookups unless live tests are enabled. It puts a failing `sbatch` command first on the test process's path unless Slurm is enabled. These checks catch accidental calls. Use an isolated environment for untrusted code.
+
+### Generated fixtures
+
+Treat [fixtures](fixtures/) as data. Six files intentionally fail to parse, comprising one parent with an unclosed bracket, three mutations and two crossovers. [The inventory check](test_fixture_inventory.py) compares syntax failures with the recorded parent ID and the two baseline tables. A missing method or a runtime type error can occur in otherwise valid Python. The fast lint step excludes the fixture tree.
+
+## Opt-in checks
+
+Install the full experiment environment from the repository root with `uv sync --locked --python 3.12`. This can download large packages. Review the selected tests, compute allocation and generated code before running them. Flags combine. A test with two markers requires both flags.
+
+| Flag | What it enables | Prerequisites and effects |
+| --- | --- | --- |
+| `--run-evaluation` | Titanic fixture evaluation and known failures | Prepare [Titanic](../sota/Titanic/readme.md) first. The synthetic result check alone uses temporary data. |
+| `--run-live` | Real mutation, crossover and creation | A running inference server, matching hostname file and port, and access to the configured model. |
+| `--run-training` | ExquisiteNetV2 GPU and training checks | Provide CUDA and the prepared [CIFAR-10 data](../sota/ExquisiteNetV2/README.md). |
+| `--run-slurm` | Scheduler access for the live evolution-loop check and optional server startup | Review [the launchers](../scripts/slurm/SETUP.md) and allocation. The evolution-loop check also needs `--run-live`. |
+
+For the synthetic evaluator check, run `uv run --locked python -m pytest -q --run-evaluation tests/test_titanic_results.py`. It generates two tiny classifiers with fixed replies, runs the real evaluator on synthetic rows and checks both scores. It requires pandas and scikit-learn but no live inference.
+
+### Live server and benchmarks
+
+With `LLMGE_BACKEND=mlx`, start the [Apple Silicon server](../docs/source/set_up_testing_env.rst) separately. Live checks probe loopback on `LLMGE_PORT` (default 8137) and skip automatic launch. The [offline server tests](test_server.py) exercise MLX and CUDA routing with simulated model calls.
+
+By default, live tests first probe the existing server using `run_job_outputs/hostname.log` and `LLMGE_PORT` (default 8137). If unavailable, they fail unless `LLMGE_AUTO_START_SERVER=1` is set. Automatic startup defaults to a local server. To submit a server job instead, also set `LLMGE_TEST_SERVER_MODE=slurm` and supply `--run-slurm`. The environment variable alone never starts a server. The [cluster workflow](../docs/source/cicd_slurm_testing_architecture.rst) prepares its own server.
+
+With a prepared service and authorized data, run the following from the root. It sends real requests and executes generated Python.
+
+```bash
+uv run --locked python -m pytest --run-live --run-evaluation -s tests/test_benchmarks.py
+```
+
+[Benchmarks](test_benchmarks.py) compare each mutation or pair against saved counts. New modules use `model_mutated_<id>` or `model_crossed_<x>_<y>`. Each evaluation gets a fresh temporary output directory. A failed process, invalid model, missing score or malformed result fails the benchmark. A higher error count still produces a measurement. Inspect both objectives before interpreting the total.
+
+[test_llm_inference.py](test_llm_inference.py) is a standalone model-loading example. Running it directly can download weights. Pytest collects no cases from it.
+
+For README, guide or docstring changes, run the [documentation checks](../docs/README.md).

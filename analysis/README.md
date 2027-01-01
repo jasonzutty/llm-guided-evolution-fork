@@ -1,18 +1,5 @@
-# Analysis
+# Analyze a completed run
 
-Centralized location for analysis scripts and dashboard-related work for llm-guided-evolution.
+Follow the [pipeline](PIPELINE.md) from the repository root. The [scripts](scripts/) read Slurm logs, checkpoints and metrics. Most reports go under `analysis/results/analysis/`. The fitness diversity script writes a CSV in the run directory unless `--dry-run` is selected.
 
-## Purpose
-This folder is for post-run analysis only. Scripts here should read experiment outputs, logs, and result files without modifying raw artifacts.
-
-## Structure
-- `scripts/`: runnable analysis scripts
-- `utils/`: shared helper functions
-- `dashboard/`: future dashboard-related code
-- outputs should be written to `results/analysis/`
-
-## Conventions
-- do not modify raw run outputs
-- scripts should run end-to-end
-- prefer reusable helper functions over duplicated logic
-- use descriptive snake_case filenames
+Use the [dashboard guide](dashboard/README.md) to choose a static report or a local Streamlit session. Only load pickle files from trusted runs. Keep raw artifacts unchanged so results can be reproduced.

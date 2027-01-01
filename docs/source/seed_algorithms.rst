@@ -1,9 +1,84 @@
-Adding Your Seed Algorithms
-###########################
+Integrate a seed and evaluator
+==============================
 
-We designed our LLM-GE framework to easily wrap around user-supplied datasets and source code.
+Before choosing a file layout, define what one candidate represents,
+which changes are valid and how you will compare two candidates. For
+example, a prompt experiment might keep a target model and evaluation
+cases fixed while varying the prompt text. A classifier experiment might
+keep the data split fixed while varying the learning algorithm.
 
-To utilize LLM-GE there are a few steps you will need to take to integrate your algorithm and objectives:
+The steps below describe the Python operators and result files in this
+checkout. Use :doc:`set_up_testing_env` to try the ``sota/Titanic`` example.
+If your candidates are text, decide how to vary the text and score its
+effects before adapting these operators. The classifier interface and
+option markers are specific to the implementation described below.
 
-#. We recommend placing your algorithmic components such as source code for training and evaluation of your algorithm within the `sota` folder.
-#. You will need to modify :py:mod:`constants` in the following ways:
+1. Define the seed
+------------------
+
+Put the problem's model, preprocessing and evaluator together under
+``sota/``. Preserve the public interface the evaluator calls. For Titanic
+this means a no-argument ``Model`` with ``fit`` and ``predict`` methods.
+
+Mark editable regions with the exact delimiter ``# --OPTION--``.
+Mutation chooses one segment after the first delimiter. Leave required
+imports and other fixed code before it. Keep segment order consistent
+across parents because crossover pairs segments by position. Crossover
+replaces the selected option in the first parent and keeps its note,
+prefix and other options. Only explicitly marked prompt history from
+the second parent is prepended.
+
+2. Match the configuration
+--------------------------
+
+Inspect the target of ``src/cfg/constants.py`` before changing a run.
+Use ``src/cfg/constants_titanic.py`` as a reference. Keep the following
+settings consistent in the configuration used by every process.
+
+* ``SOTA_ROOT`` and ``SEED_NETWORK`` locate the problem and seed.
+* ``VARIANT_DIR`` and ``MODEL`` determine candidate paths of the form
+  ``{VARIANT_DIR}/{MODEL}_{gene_id}.py``.
+* ``TRAIN_FILE`` and ``EVAL_RUNLINE`` specify the evaluator and its arguments.
+  Check the actual command built by ``submit_run`` in ``src/run_improved.py``.
+* ``FITNESS_WEIGHTS`` gives the number, order and direction of objectives.
+  Negative weights minimize. Titanic minimizes both error counts.
+
+3. Return a result
+------------------
+
+Evaluate both the seed and a named variant directly. For each candidate
+write ``{SOTA_ROOT}/results/{gene_id}_results.csv`` before printing
+``job done``. The runner parses the last line as comma-separated floats
+and uses the first value for each configured weight, in order. Keep
+labels in the header. A Titanic example with illustrative counts is
+
+.. code-block:: text
+
+   fp_count,fn_count
+   17,21
+
+Verify the file name, number of columns and objective order with known
+predictions. Test a failing variant too. The runner checks job output
+for errors and completion and assigns invalid fitness on detected
+failure. A success message with a missing or malformed CSV can break
+result collection.
+
+Within a run, the runner reuses completed scores by gene ID. If selection
+chooses a parent twice, changing one copy clears only that copy's fitness.
+The unchanged copy keeps its score. A failed mutation or crossover restores
+the parent ID and reuses its completed score when available. A new child
+with no score still needs evaluation.
+
+Resume a checkpoint only with the same data, evaluator, objectives and
+seed settings. The runner does not check for changes to those settings
+or repair scores already lost in older checkpoints.
+
+4. Check prompts and execution
+------------------------------
+
+Choose templates appropriate to the problem. A mutation prompt needs a
+literal ``{}`` for the selected code. Check ``templates/README.md`` and
+the ordinary prompt rules as well as crossover and Evolution of Thought
+templates. Validate one generated program in an isolated environment
+before scaling up. Record the configuration, model, prompt group, data
+split and random seeds with the results.

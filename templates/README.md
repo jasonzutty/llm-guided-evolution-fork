@@ -1,4 +1,10 @@
-### Evolution of Thought (EoT):
+# Choose a prompt
+
+The [runner](../src/run_improved.py) searches `FixedPrompts/**/*.txt` recursively for ordinary mutation prompts. Pass `--prompt_group titanic/focused` to search [focused Titanic prompts](titanic/focused/) instead. The runner appends [ConstantRules.txt](ConstantRules.txt). The mutation script reads the resulting prompt file and replaces the first literal `{}` with one editable segment of the candidate.
+
+[Crossover](CrossOver/) has separate templates for two parent segments. After generation zero the runner can also use [Evolution of Thought](EoT/EoT.txt) to compare a high-ranking variant with the seed. The historical example below illustrates the idea. Check the template files for the current wording.
+
+## Evolution of Thought example
 
 ************************************************************
                       PROMPT TO LLM                       

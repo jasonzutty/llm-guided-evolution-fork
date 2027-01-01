@@ -1,27 +1,15 @@
 import argparse
-import sys
-sys.path.append("src")
-import re
 import os
-import glob
+import re
 import time
+
 import numpy as np
-import transformers
-from torch import bfloat16, float16
-from utils.privit import *
-from cfg.constants import *
-from utils.print_utils import *
-
-
-
-from typing import Optional
 import requests
-import huggingface_hub
-from huggingface_hub import InferenceClient
-import textwrap
-from transformers import AutoTokenizer
-from google import genai
-from google.genai import types
+
+from src.cfg.constants import *
+from src.utils.print_utils import box_print
+from src.utils.privit import DONT_SCRAPE_ME
+
 
 def retrieve_base_code(idx):
     """Retrieves base code for quality control."""
@@ -40,9 +28,22 @@ def clean_code_from_llm(code_from_llm):
         #return ""
 
 def get_llm_code_generator(llm_model):
-    # Prefer the local uvicorn-hosted model when configured
+    """Select the generation and quality-control functions for an operator.
+
+    Parameters
+    ----------
+    llm_model : str
+        Model identifier used to route generation. With LOCAL_LLM enabled,
+        the server selects the weights. MLX always uses the loopback client.
+
+    Returns
+    -------
+    tuple of callable
+        Generation function and its associated quality-control helper.
+        Quality control is disabled in the default Titanic configuration.
+    """
     if LOCAL_LLM:
-        if llm_model in (LLM_MIXTRAL, LLM_LLAMA3, 'llama3.3'):
+        if os.getenv("LLMGE_BACKEND") == "mlx" or llm_model in (LLM_MIXTRAL, LLM_LLAMA3, 'llama3.3'):
             llm_code_generator = submit_mixtral_local
         elif llm_model == LLM_DEEPSEEK:
             llm_code_generator = submit_deepseek_local
@@ -83,7 +84,32 @@ def get_llm_code_generator(llm_model):
     return llm_code_generator, qc_func
 
 def generate_augmented_code(txt2llm, augment_idx, apply_quality_control, top_p, llm_model, temperature):
-    """Generates augmented code using Mixtral."""
+    """Request a replacement option from the configured generation backend.
+
+    Parameters
+    ----------
+    txt2llm : str
+        Completed prompt containing the option or paired parent options.
+    augment_idx : int
+        Zero-based option index for seed lookup during quality control.
+        The fixed prefix is excluded from this count.
+    apply_quality_control : bool
+        Request the experimental comparison with the matching seed option.
+        This path requires a backend that can return a generator.
+    top_p : float
+        Cumulative probability cutoff for nucleus sampling.
+    llm_model : str
+        Model identifier passed to :func:`get_llm_code_generator`.
+    temperature : float
+        Sampling temperature passed to the generation client.
+
+    Returns
+    -------
+    str
+        Code extracted from the first fenced block, or ``"ERROR"`` on
+        extraction failure. The current quality-control path returns the
+        seed option if it completes.
+    """
     print("LLM being used: ", llm_model)
     box_print("PROMPT TO LLM", print_bbox_len=60, new_line_end=False)
     print(txt2llm, flush=True)
@@ -130,14 +156,26 @@ def extract_note(txt):
     """Extracts note from the part if present."""
     if "# -- NOTE --" in txt:
         note_txt = txt.split('# -- NOTE --')
-        return '# -- NOTE --\n' + note_txt[1].strip() + '# -- NOTE --\n'
+        return '# -- NOTE --\n' + note_txt[1].strip() + '\n# -- NOTE --\n'
     return ''
 
 def split_file(filename):
+    """Split a source file at each literal ``# --OPTION--`` marker.
+
+    Parameters
+    ----------
+    filename : str or os.PathLike
+        Path to the source file.
+
+    Returns
+    -------
+    list of str
+        Fixed prefix followed by editable options, with delimiters removed.
+        A file with no markers produces a single element containing the file.
+    """
     with open(filename, 'r') as file:
         content = file.read()
 
-    # Regular expression for the pattern
     pattern = r"# --OPTION--"
     parts = re.split(pattern, content)
 
@@ -211,6 +249,10 @@ def submit_mixtral_hf(txt2mixtral, max_new_tokens=1024, top_p=0.15, temperature=
     str
         Model's output from inference
     """   
+    import huggingface_hub
+    from huggingface_hub import InferenceClient
+    from transformers import AutoTokenizer
+
     max_new_tokens = np.random.randint(900, 1300)
     os.environ['HF_API_KEY'] = DONT_SCRAPE_ME
     huggingface_hub.login(new_session=False)
@@ -236,6 +278,10 @@ def submit_mixtral_hf(txt2mixtral, max_new_tokens=1024, top_p=0.15, temperature=
     
 def submit_gemma2_hf(txt2mixtral, max_new_tokens=1024, top_p=0.15, temperature=0.1, 
                       model_id="google/gemma-2-27b-it", return_gen=False):
+    import huggingface_hub
+    from huggingface_hub import InferenceClient
+    from transformers import AutoTokenizer
+
     max_new_tokens = np.random.randint(900, 1300)
     os.environ['HF_API_KEY'] = DONT_SCRAPE_ME
     huggingface_hub.login(new_session=False)
@@ -295,6 +341,10 @@ def submit_llama3_hf(txt2llama, max_new_tokens=1024, top_p=0.15, temperature=0.1
     str
         Model's output from inference
     """    
+    import huggingface_hub
+    from huggingface_hub import InferenceClient
+    from transformers import AutoTokenizer
+
     max_new_tokens = np.random.randint(900, 1300)
     os.environ['HF_API_KEY'] = DONT_SCRAPE_ME
     huggingface_hub.login(new_session=False)
@@ -321,6 +371,9 @@ def submit_llama3_hf(txt2llama, max_new_tokens=1024, top_p=0.15, temperature=0.1
     
 def submit_mixtral(txt2mixtral, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="mistralai/Mixtral-8x7B-Instruct-v0.1", return_gen=False):
+    import transformers
+    from torch import bfloat16
+
     max_new_tokens = np.random.randint(800, 1000)
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -358,6 +411,9 @@ def submit_mixtral(txt2mixtral, max_new_tokens=764, top_p=0.15, temperature=0.1,
     
 def submit_qwen(txt2qwen, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="Qwen/Qwen3-Coder-30B-A3B-Instruct", return_gen=False):
+    import transformers
+    from torch import bfloat16
+
     max_new_tokens = np.random.randint(800, 1000)
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -396,6 +452,8 @@ def submit_qwen(txt2qwen, max_new_tokens=764, top_p=0.15, temperature=0.1,
     
 def submit_deepseek(txt2qwen, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="deepseek-ai/deepseek-coder-33b-instruct", return_gen=False):
+    import transformers
+
     max_new_tokens = 3000
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -436,6 +494,8 @@ def submit_deepseek(txt2qwen, max_new_tokens=764, top_p=0.15, temperature=0.1,
 def submit_gemma2(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="google/gemma-2-27b-it", return_gen=False):
 #                   model_id="/home/hice1/jli3325/scratch/.cache/huggingface/hub/models--google--gemma-2-2b-it", return_gen=False):
+    import transformers
+
     max_new_tokens = 3000
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -475,6 +535,8 @@ def submit_gemma2(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1,
 
 def submit_gemma3(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1, 
                    model_id="google/gemma-3-12b-it", return_gen=False):
+    import transformers
+
     max_new_tokens = np.random.randint(800, 1000)
     print(f'max_new_tokens: {max_new_tokens}')
     start_time = time.time()
@@ -512,18 +574,60 @@ def submit_gemma3(txt2gemma, max_new_tokens=764, top_p=0.15, temperature=0.1,
         return output_txt, generate_text
     
 def get_llm_server_hostname():
-    hostname = None
-    hostname_file_path = HOSTNAME_DIR 
-    with open(hostname_file_path, 'r') as f:
-        hostname = f.readline().strip() 
-    return hostname
+    """Resolve the server host for readiness and generation.
+
+    Returns
+    -------
+    str
+        Loopback for MLX. Otherwise the first line of ``HOSTNAME_DIR`` with whitespace stripped.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the launcher has yet to create the required hostname file.
+    """
+    if os.getenv("LLMGE_BACKEND") == "mlx":
+        return "127.0.0.1"
+    with open(HOSTNAME_DIR) as file:
+        return file.readline().strip()
+
 
 def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False):
+    """Request generation from the local service on the configured port.
+
+    Parameters
+    ----------
+    prompt : str
+        Text to send to the generation endpoint.
+    max_new_tokens : int, optional
+        Maximum number of new tokens requested. Defaults to 850.
+    temperature : float, optional
+        Sampling temperature. Defaults to 0.2.
+    top_p : float, optional
+        Cumulative probability cutoff for nucleus sampling. Defaults to 0.15.
+    server_url : str, optional
+        Overwritten with the resolved hostname, ``PORT`` and the
+        ``/generate`` path, even when a URL is supplied.
+    return_gen : bool, optional
+        Leave False for text generation. The local client has no generator
+        object to return when this flag is True.
+
+    Returns
+    -------
+    str or None
+        Generated text on success, or ``"No output received."`` if the field
+        is absent. A request error or a status other than 200 returns None.
+
+    Raises
+    ------
+    NameError
+        If ``return_gen=True`` reaches the undefined ``generate_text`` reference.
+    """
     if server_url is None:
         server_url = f"http://{os.getenv('SERVER_HOSTNAME', 'localhost')}:{PORT}/generate"
     payload = {
         "prompt": prompt,
-        "max_new_tokens": max_new_tokens, # can change to random between 800 - 1000 if needed
+        "max_new_tokens": max_new_tokens,
         "temperature": temperature,
         "top_p": top_p
     }
@@ -555,11 +659,41 @@ def submit_mixtral_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15
         return None
 
 def submit_deepseek_local(prompt, max_new_tokens=850, temperature=0.2, top_p=0.15, server_url=None, return_gen=False):
+    """Request generation from a DeepSeek-compatible local endpoint.
+
+    Parameters
+    ----------
+    prompt : str
+        Text to send to the generation endpoint.
+    max_new_tokens : int, optional
+        Maximum number of new tokens requested. Defaults to 850.
+    temperature : float, optional
+        Sampling temperature. Defaults to 0.2.
+    top_p : float, optional
+        Cumulative probability cutoff for nucleus sampling. Defaults to 0.15.
+    server_url : str, optional
+        Full endpoint URL. Defaults to ``/generate`` on the recorded
+        hostname at port 8000.
+    return_gen : bool, optional
+        Leave False for text generation. The local client has no generator
+        object to return when this flag is True.
+
+    Returns
+    -------
+    str or None
+        Generated text on success, or ``"No output received."`` if the field
+        is absent. A request error or a status other than 200 returns None.
+
+    Raises
+    ------
+    NameError
+        If ``return_gen=True`` reaches the undefined ``generate_text`` reference.
+    """
     if server_url is None:
         server_url = f"http://{get_llm_server_hostname()}:8000/generate"
     payload = {
         "prompt": prompt,
-        "max_new_tokens": max_new_tokens, # can change to random between 800 - 1000 if needed
+        "max_new_tokens": max_new_tokens,
         "temperature": temperature,
         "top_p": top_p
     }
@@ -600,6 +734,8 @@ def submit_gemini_api(txt2gemini, **kwargs):
     str
         Model's output from inference
     """   
+    from google import genai
+
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
     
     client = genai.Client(api_key=GEMINI_API_KEY)

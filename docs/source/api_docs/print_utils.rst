@@ -1,7 +1,7 @@
 print\_utils module
 ===================
 
-.. automodule:: print_utils
+.. automodule:: src.utils.print_utils
    :members:
    :show-inheritance:
    :undoc-members:

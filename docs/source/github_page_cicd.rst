@@ -1,78 +1,73 @@
-Report History Publishing Architecture
-======================================
+Documentation and report publishing
+===================================
 
-Purpose
--------
+Two workflows write to ``gh-pages``. To review a documentation change
+before deployment, download the ``downloadable-site-build`` artifact
+from the **GitHub Pages** workflow, extract it and open ``index.html``.
+For a local build, see :doc:`github_page_cicd_setup`.
 
-This workflow publishes CI test report history to GitHub Pages after the
-``Submit Slurm Job`` workflow completes. It collects the generated XML test
-report, optional documentation suggestions, run metadata, and stores them on
-the ``gh-pages`` branch so each CI run has a permanent report record.
+.. figure:: diagrams/publication.svg
+   :alt: An eligible push deploys the Sphinx site. A separate publisher writes Slurm reports and an index to the same branch.
+   :width: 100%
 
-Architecture Overview
----------------------
+   Pull requests stop after artifact upload. The report publisher uses
+   the triggering Slurm run to identify the test artifacts.
 
-::
+Sphinx site
+-----------
 
-   Submit Slurm Job Workflow
-            |
-            v
-   Publish XML Report History Workflow
-            |
-            +--> Download junit-report artifact
-            |
-            +--> Download optional doc-suggestions artifact
-            |
-            +--> Collect run metadata
-            |
-            v
-   Create per-run folder in gh-pages
-            |
-            v
-   Update runs/runs_list.json
-            |
-            v
-   Commit and push to gh-pages
-            |
-            v
-   GitHub Pages report history
+``.github/workflows/sphinx-deploy.yml`` runs on pull requests and pushes
+to ``new_main``. It calls ``scripts/workflows/sphinx_deploy.sh`` to check
+Markdown links and build ``docs/build/html/``. Only a push in
+``jasonzutty/llm-guided-evolution-fork`` passes the deploy condition.
+Check the Pages source and existing ``runs/`` history before deployment.
+Replacing the site contents can remove files maintained by the publisher.
 
-Main Components
----------------
+Report history
+--------------
 
-Trigger
-   Runs automatically when the ``Submit Slurm Job`` workflow completes.
+#. **Trigger.** Completion of ``Submit Slurm Job`` triggers
+   ``.github/workflows/upload_test_report.yml`` even if testing failed.
+   A self-hosted runner checks out the repository and attempts a
+   separate checkout of ``gh-pages``.
+#. **Download.** ``scripts/workflows/upload_test_report.sh`` uses the
+   GitHub API and the triggering run ID to find ``junit-report``.
+   The extracted archive must contain ``report.xml``. The separate
+   ``doc-suggestions`` artifact is optional.
+#. **Record.** The script creates a directory named
+   ``runs/<UTC timestamp>_run-<run number>/`` on the Pages branch.
+   The timestamp records publication time. Use the run ID and commit
+   SHA to match a report to the experiment.
+#. **Index and publish.** The script writes ``.nojekyll``, rebuilds
+   ``runs/runs_list.json`` from directory names in reverse order and
+   commits the files. The workflow then attempts a rebase and push
+   to ``gh-pages``.
 
-Artifact Downloader
-   Uses the GitHub REST API to download the ``junit-report`` artifact and the
-   optional ``doc-suggestions`` artifact from the triggering workflow run.
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
 
-Metadata Collector
-   Records the run time, actor, run ID, run number, commit SHA, commit title,
-   commit message, Actions URL, and commit URL.
+   * - File in each run
+     - What it records
+   * - ``report.xml``
+     - Pytest outcomes and captured output from the Slurm job.
+   * - ``doc_suggestions.json``
+     - Documentation suggestions. An empty list can also mean the
+       optional artifact was unavailable.
+   * - ``metadata.json``
+     - Publication time, actor, run identifiers, commit SHA, title,
+       message, report path and links to the workflow run and commit.
 
-Pages Publisher
-   Copies ``report.xml``, ``doc_suggestions.json``, and ``metadata.json`` into
-   a per-run directory under ``gh-pages/runs/``.
+Trace a missing report
+----------------------
 
-Index Builder
-   Updates ``runs/runs_list.json`` so the report viewer can discover available
-   historical runs.
+Start in the original :doc:`Slurm run <cicd_slurm_testing_architecture>`.
+Check for the XML artifact, then match its run ID to the publisher log.
+If the download succeeded, check the Pages checkout, commit and push.
+A newly initialized local branch after a failed checkout may lack the
+existing history. If the files reached the branch, check the index and
+whether a later site deployment replaced them.
 
-Git Publisher
-   Commits and pushes the updated report history to the ``gh-pages`` branch.
-
-External Interactions
----------------------
-
-GitHub Actions
-   Provides the workflow completion event and run metadata.
-
-GitHub REST API
-   Provides access to artifacts from the completed workflow run.
-
-GitHub Pages
-   Hosts the historical report files from the ``gh-pages`` branch.
-
-Self-hosted Runner
-   Executes the publishing workflow.
+Review captured output and commit metadata for sensitive content before
+enabling publication. See GitHub's
+`workflow artifact reference <https://docs.github.com/en/actions/using-workflows/storing-workflow-data-as-artifacts>`_.

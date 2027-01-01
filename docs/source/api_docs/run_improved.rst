@@ -1,7 +1,7 @@
 run\_improved module
 ====================
 
-.. automodule:: run_improved
+.. automodule:: src.run_improved
    :members:
    :show-inheritance:
    :undoc-members:

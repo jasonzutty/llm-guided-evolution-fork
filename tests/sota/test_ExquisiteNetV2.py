@@ -4,17 +4,23 @@ No training, no DataLoader workers, no multiprocessing hell.
 """
 import os
 import sys
-import torch
 import pytest
 
-# Add the ExquisiteNetV2 directory to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../sota/ExquisiteNetV2'))
+pytestmark = pytest.mark.training
+
+
+@pytest.fixture(autouse=True)
+def network_path(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), '../../sota/ExquisiteNetV2'))
+
 
 def test_model_forward_pass_on_gpu():
     """
     Dead simple test: Can the model run one forward pass on GPU?
     That's it. No training, no datasets, no workers.
     """
+    import torch
+
     # Force GPU
     os.environ['CUDA_VISIBLE_DEVICES'] = '0'
 
@@ -55,6 +61,8 @@ def test_model_can_train_one_batch():
     Slightly less simple: Can the model train on one batch?
     Still no DataLoader, no workers, just pure PyTorch.
     """
+    import torch
+
     # Force GPU
     os.environ['CUDA_VISIBLE_DEVICES'] = '0'
 
@@ -89,6 +97,7 @@ def test_model_can_train_one_batch():
 
 
 if __name__ == '__main__':
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../sota/ExquisiteNetV2'))
     print("="*80)
     print("Running SIMPLE ExquisiteNetV2 tests...")
     print("="*80)

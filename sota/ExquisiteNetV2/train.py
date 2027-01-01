@@ -1,5 +1,5 @@
 import argparse
-import importlib
+import importlib.util
 from os.path import join as pj
 
 import os
@@ -41,17 +41,24 @@ def get_args():
     parser.add_argument('-worker', type=int, default=8)
     parser.add_argument('-seed', default=None)
     parser.add_argument('-network', type=str, default="network", help="model file")
+    parser.add_argument("-variant_dir", help="directory containing the generated network module")
     return parser.parse_args()
 
 
 def main():
     args = get_args()
 
-    # This is LLM Guided Code
-    # Import the module dynamically
-    networks_module = importlib.import_module(args.network)
+    if args.variant_dir is None:
+        networks_module = importlib.import_module(args.network)
+    else:
+        if not args.network.isidentifier():
+            raise ValueError("-network must be a module name without an extension")
+        path = pj(args.variant_dir, args.network + ".py")
+        spec = importlib.util.spec_from_file_location(args.network, path)
+        networks_module = importlib.util.module_from_spec(spec)
+        sys.modules[args.network] = networks_module
+        spec.loader.exec_module(networks_module)
 
-    # Now you can use `networks_module` to access the contents of `networks`
     ExquisiteNetV2 = getattr(networks_module, 'ExquisiteNetV2')
     get_optimizer = getattr(networks_module, 'get_optimizer')
     # this will get the gene id value 
