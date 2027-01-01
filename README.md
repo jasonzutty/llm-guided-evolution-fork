@@ -60,6 +60,7 @@ Expect a CSV headed `fp_count,fn_count` and one row of counts. Rerunning replace
 
 ## Before running evolution
 
+- The [experiment environment](pyproject.toml) uses the same locked versions of PyTorch, torchvision and Transformers 5 on Apple Silicon and Linux. The [MuJoCo evaluator](sota/MujocoRL/eval_env/pyproject.toml) shares the workspace lockfile and runs in isolation.
 - Check [the seed and evaluator contract](docs/source/seed_algorithms.rst) and [prompt selection](templates/README.md). Evaluation executes generated Python. Use an isolated environment with limited permissions.
 - `LOCAL` selects how [generation and evaluation jobs](src/jobs.py) run. Titanic defaults to Slurm. Set `LOCAL=true` to run the scripts directly with Bash. Each trainer chooses its device on the machine that runs it.
 - `LOCAL_LLM` controls inference separately. By default the [client](src/llm_utils.py) reads `run_job_outputs/hostname.log` and checks the server on port 8137 (override with `LLMGE_PORT`). MLX uses loopback and requires both settings to be true.
