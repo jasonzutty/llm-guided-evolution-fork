@@ -6,6 +6,11 @@ from pathlib import Path
 
 import pandas as pd
 
+if __package__:
+    from .objectives import fitness_counts
+else:
+    from objectives import fitness_counts
+
 
 DEFAULT_RESULTS_DIR = Path("analysis/results/analysis")
 
@@ -21,7 +26,7 @@ def read_csv(path: Path) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame()
     try:
-        return pd.read_csv(path)
+        return pd.read_csv(path, keep_default_na=False, dtype=str)
     except Exception:
         return pd.DataFrame()
 
@@ -100,16 +105,13 @@ def build_dashboard(input_dir: Path, output_path: Path) -> str:
             slurm_summary["status_guess"].isin(["completed", "completed_or_unknown"]).sum()
         )
 
-    finite_fitness = 0
-    infinite_fitness = 0
-    if not entity_summary.empty and {"fitness_1", "fitness_2"}.issubset(entity_summary.columns):
-        f1 = pd.to_numeric(entity_summary["fitness_1"], errors="coerce")
-        f2 = pd.to_numeric(entity_summary["fitness_2"], errors="coerce")
-        finite_fitness = int((f1.notna() & f2.notna()).sum())
-        infinite_fitness = int(
-            entity_summary["fitness_1"].astype(str).isin(["inf", "-inf"]).sum()
-            + entity_summary["fitness_2"].astype(str).isin(["inf", "-inf"]).sum()
-        )
+    records = entity_summary.to_dict("records")
+    counts = fitness_counts(records)
+    metadata = records[0] if records else {}
+    axis_titles = {
+        f"fitness_{i}": f"{metadata[f'objective_{i}']} ({metadata[f'direction_{i}']})"
+        for i in (1, 2) if f"objective_{i}" in metadata and f"direction_{i}" in metadata
+    }
 
     images = [
         (input_dir / "controller_activity_summary.png", "Controller Activity Summary"),
@@ -231,9 +233,16 @@ def build_dashboard(input_dir: Path, output_path: Path) -> str:
         {metric_card("Total Runs", total_runs)}
         {metric_card("Failed Runs", failed_runs)}
         {metric_card("Completed Runs", completed_runs)}
-        {metric_card("Entities", len(entity_summary))}
-        {metric_card("Finite Fitness", finite_fitness)}
-        {metric_card("Infinite Fitness", infinite_fitness)}
+      </div>
+      <h2>Cumulative fitness</h2>
+      <p>One row per ID across checkpoints. The saved population is a subset of these IDs.</p>
+      <div class="metrics">
+        {metric_card("Candidate IDs", len(entity_summary) - counts["ancestry"])}
+        {metric_card("Finite Fitness", counts["finite"])}
+        {metric_card("Infinite Fitness", counts["invalid"])}
+        {metric_card("Unscored", counts["unscored"])}
+        {metric_card("Malformed", counts["malformed"])}
+        {metric_card("Ancestry Only", counts["ancestry"])}
       </div>
     </section>
 
@@ -251,7 +260,8 @@ def build_dashboard(input_dir: Path, output_path: Path) -> str:
 
     <section>
       <h2>Leaderboard</h2>
-      <div class="table-wrap">{table_html(leaderboard)}</div>
+      <p>Ranked by the first objective, then the second, then ID. See Reports for the Pareto front.</p>
+      <div class="table-wrap">{table_html(leaderboard.rename(columns=axis_titles))}</div>
     </section>
 
     <section>

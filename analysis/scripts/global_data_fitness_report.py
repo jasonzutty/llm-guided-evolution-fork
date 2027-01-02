@@ -1,53 +1,63 @@
-# global_data_pareto_report.py
-# Read-only analysis script that loads GLOBAL_DATA from a pickle file,
-# identifies finite-fitness entities, ranks the top 10 by fitness_1,
-# computes the Pareto front, and writes a readable Markdown report.
+"""Report the top ten and the nondominated IDs in a trusted global checkpoint."""
 
-from pathlib import Path
 import argparse
-import math
 import pickle
+from collections import Counter
+from pathlib import Path
+
+if __package__:
+    from .objectives import add_objective_arguments, classify_fitness, rank_key, resolve_objectives
+else:
+    from objectives import add_objective_arguments, classify_fitness, rank_key, resolve_objectives
 
 
-def is_number(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+def _order(row, directions):
+    return rank_key((row["fitness_1"], row["fitness_2"]), row.get("entity_id", ""), directions)
 
 
-def is_finite_pair(fitness):
-    return (
-        isinstance(fitness, (tuple, list))
-        and len(fitness) >= 2
-        and is_number(fitness[0])
-        and is_number(fitness[1])
-        and math.isfinite(fitness[0])
-        and math.isfinite(fitness[1])
-    )
+def dominates(a, b, directions=("max", "min")):
+    """Check whether a is at least as good as b on both objectives and better on one.
 
+    Parameters
+    ----------
+    a, b : dict
+        Entities with finite fitness_1 and fitness_2.
+    directions : sequence of str, optional
+        Optimization directions, defaulting to max then min.
 
-def dominates(a, b):
+    Returns
+    -------
+    bool
+        Whether a dominates b.
     """
-    Assume objective 1 is maximize, objective 2 is minimize.
-    a dominates b if:
-    - a is at least as good in both objectives
-    - and strictly better in at least one
+    # IDs provide a stable display order, but never break a dominance tie.
+    a1, a2 = _order(a, directions)[:2]
+    b1, b2 = _order(b, directions)[:2]
+    return a1 <= b1 and a2 <= b2 and (a1 < b1 or a2 < b2)
+
+
+def pareto_front(rows, directions=("max", "min")):
+    """Find all nondominated entities, preserving separate IDs for ties.
+
+    Parameters
+    ----------
+    rows : list of dict
+        Entities with finite objective pairs.
+    directions : sequence of str, optional
+        Optimization directions, defaulting to max then min.
+
+    Returns
+    -------
+    list of dict
+        Nondominated rows in input order.
     """
-    a1, a2 = a["fitness_1"], a["fitness_2"]
-    b1, b2 = b["fitness_1"], b["fitness_2"]
-
-    at_least_as_good = (a1 >= b1) and (a2 <= b2)
-    strictly_better = (a1 > b1) or (a2 < b2)
-
-    return at_least_as_good and strictly_better
-
-
-def pareto_front(rows):
     front = []
     for i, row_i in enumerate(rows):
         dominated = False
         for j, row_j in enumerate(rows):
             if i == j:
                 continue
-            if dominates(row_j, row_i):
+            if dominates(row_j, row_i, directions):
                 dominated = True
                 break
         if not dominated:
@@ -56,7 +66,8 @@ def pareto_front(rows):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build a Pareto-style Markdown report from GLOBAL_DATA in a pickle file.")
+    """Read a trusted checkpoint and write the requested Markdown report."""
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--input",
         default="analysis/test_data/slurm/global_gen_1.pkl",
@@ -67,7 +78,11 @@ def main():
         default="analysis/results/analysis/global_data_pareto_report.md",
         help="Output Markdown report path",
     )
+    parser.add_argument("--include-hist", action="store_true",
+                        help="Also consider IDs present only in GLOBAL_DATA_HIST.")
+    add_objective_arguments(parser)
     args = parser.parse_args()
+    labels, directions = resolve_objectives(args.problem, args.directions)
 
     input_file = Path(args.input)
     output_file = Path(args.output)
@@ -76,22 +91,28 @@ def main():
     with input_file.open("rb") as f:
         data = pickle.load(f)
 
-    global_data = data.get("GLOBAL_DATA", {})
+    global_data = data.get("GLOBAL_DATA") or {}
+    if args.include_hist:
+        global_data = {**(data.get("GLOBAL_DATA_HIST") or {}), **global_data}
 
     total_entities = len(global_data)
     completed_entities = 0
     finite_rows = []
-    infinite_fitness = 0
-    missing_or_malformed = 0
+    counts = Counter()
 
     for entity_id, payload in global_data.items():
+        if not isinstance(payload, dict):
+            counts["malformed"] += 1
+            continue
         status = payload.get("status")
         fitness = payload.get("fitness")
 
         if status == "completed":
             completed_entities += 1
 
-        if is_finite_pair(fitness):
+        state = classify_fitness(fitness)
+        counts[state] += 1
+        if state == "finite":
             finite_rows.append({
                 "entity_id": entity_id,
                 "job_id": str(payload.get("job_id", "")),
@@ -100,60 +121,48 @@ def main():
                 "fitness_1": float(fitness[0]),
                 "fitness_2": float(fitness[1]),
             })
-        elif isinstance(fitness, (tuple, list)) and len(fitness) >= 2:
-            infinite_fitness += 1
-        else:
-            missing_or_malformed += 1
 
-    top_by_f1 = sorted(finite_rows, key=lambda r: r["fitness_1"], reverse=True)[:10]
-    front = pareto_front(finite_rows)
-    front_sorted = sorted(front, key=lambda r: (-r["fitness_1"], r["fitness_2"]))
+    ordered = sorted(finite_rows, key=lambda row: _order(row, directions))
+    front_sorted = pareto_front(ordered, directions)
+    objective_text = ", then ".join(f"{name} ({direction})" for name, direction in zip(labels, directions))
 
     with output_file.open("w") as f:
         f.write("# Global Data Pareto Report\n\n")
-        f.write(f"This report summarizes `GLOBAL_DATA` from `{input_file.name}`.\n\n")
-
+        scope = "`GLOBAL_DATA` and history-only IDs" if args.include_hist else "`GLOBAL_DATA`"
+        f.write(f"Counts cover cumulative IDs in {scope} from `{input_file.name}`. "
+                "The saved population can be smaller.\n\n")
+        f.write(f"Objectives in order: {objective_text}.\n\n")
         f.write("## Overall Summary\n\n")
         f.write(f"- Total entities: {total_entities}\n")
         f.write(f"- Completed entities: {completed_entities}\n")
         f.write(f"- Finite fitness tuples: {len(finite_rows)}\n")
-        f.write(f"- Infinite fitness tuples: {infinite_fitness}\n")
-        f.write(f"- Missing or malformed fitness: {missing_or_malformed}\n")
+        f.write(f"- Infinite fitness tuples: {counts['invalid']}\n")
+        f.write(f"- Missing or malformed fitness: {counts['unscored'] + counts['malformed']}\n")
+        f.write(f"  - Unscored entities: {counts['unscored']}\n")
+        f.write(f"  - Malformed fitness: {counts['malformed']}\n")
         f.write(f"- Pareto front size: {len(front_sorted)}\n\n")
 
-        f.write("## Top 10 Individuals by fitness_1\n\n")
-        if top_by_f1:
-            for i, row in enumerate(top_by_f1, start=1):
+        for heading, rows in (
+            (f"Top 10 Individuals by {objective_text}", ordered[:10]),
+            ("Pareto Front Individuals", front_sorted),
+        ):
+            f.write(f"## {heading}\n\n")
+            if not rows:
+                f.write("No finite fitness rows found.\n")
+            for i, row in enumerate(rows, start=1):
                 f.write(
                     f"{i}. entity_id: `{row['entity_id']}`, "
                     f"job_id: `{row['job_id']}`, "
                     f"results_job: `{row['results_job']}`, "
                     f"status: `{row['status']}`, "
-                    f"fitness_1: `{row['fitness_1']}`, "
-                    f"fitness_2: `{row['fitness_2']}`\n"
+                    f"{labels[0]}: `{row['fitness_1']}`, "
+                    f"{labels[1]}: `{row['fitness_2']}`\n"
                 )
-        else:
-            f.write("No finite fitness rows found.\n")
-        f.write("\n")
-
-        f.write("## Pareto Front Individuals\n\n")
-        if front_sorted:
-            for i, row in enumerate(front_sorted, start=1):
-                f.write(
-                    f"{i}. entity_id: `{row['entity_id']}`, "
-                    f"job_id: `{row['job_id']}`, "
-                    f"results_job: `{row['results_job']}`, "
-                    f"status: `{row['status']}`, "
-                    f"fitness_1: `{row['fitness_1']}`, "
-                    f"fitness_2: `{row['fitness_2']}`\n"
-                )
-        else:
-            f.write("No Pareto front could be computed.\n")
-        f.write("\n")
+            f.write("\n")
 
         f.write("## Interpretation\n\n")
-        f.write("- Top 10 by fitness_1 shows the strongest individuals on the first objective alone.\n")
-        f.write("- Pareto front individuals are the non-dominated tradeoff points when maximizing fitness_1 and minimizing fitness_2.\n")
+        f.write("- The top ten use the second objective to break ties on the first, then the entity ID.\n")
+        f.write("- Pareto front individuals include every nondominated ID, including those with identical scores.\n")
         f.write("- Only finite-fitness entities are included in the Pareto analysis.\n")
 
     print(f"Wrote Pareto report to {output_file}")

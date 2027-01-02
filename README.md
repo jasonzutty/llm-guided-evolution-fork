@@ -71,7 +71,7 @@ Expect a CSV headed `fp_count,fn_count` and one row of counts. Rerunning replace
 | --- | --- |
 | Explore the original CIFAR-10 work | [ExquisiteNetV2](sota/ExquisiteNetV2/README.md) |
 | Investigate point cloud experiments | [Point cloud status](docs/source/point_cloud.rst) and [historical walkthrough](docs/archive/point_cloud.rst) |
-| Inspect completed runs | [Analysis pipeline](analysis/PIPELINE.md) |
+| Inspect completed runs with experiment-specific objective directions | [Analysis pipeline](analysis/PIPELINE.md) |
 | Run tests or diagnose CI | [Tests](tests/Testing.md), [PACE runner setup](docs/source/github_actions_runner.rst) and [workflows](.github/workflows/) |
 | Contribute a change | [Contributing guidance](AGENTS.md) and [documentation checks](docs/README.md) |
 

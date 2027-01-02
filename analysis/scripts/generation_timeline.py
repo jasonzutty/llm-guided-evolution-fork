@@ -11,6 +11,7 @@ useful if you want to show one controller run made it through 30 generations
 
 """
 
+import argparse
 from pathlib import Path
 from collections import defaultdict, Counter
 import csv
@@ -21,12 +22,8 @@ import matplotlib.pyplot as plt
 
 
 BASE_DIR = Path(__file__).resolve().parents[1] / "results" / "analysis"
-RUN_METRICS_CSV = BASE_DIR / "run_metrics.csv"
-SLURM_SUMMARY_CSV = BASE_DIR / "slurm_summary.csv"
-RUN_COMPARISON_CSV = BASE_DIR / "run_comparison.csv"
-
-OUTPUT_REPORT = BASE_DIR / "generation_timeline_report.md"
 GRAPHS_DIR = BASE_DIR / "generation_timeline_graphs"
+OUTPUT_REPORT = BASE_DIR / "generation_timeline_report.md"
 
 
 def read_csv_rows(path: Path) -> list[dict]:
@@ -247,16 +244,30 @@ def extract_entity_completion_proxy(run_metrics_rows: list[dict]) -> list[dict]:
     }]
 
 
-def save_generation_count_bar(generation_rows: list[dict]) -> Path | None:
+def save_generation_count_bar(generation_rows: list[dict], graphs_dir: Path = GRAPHS_DIR) -> Path | None:
+    """Plot the number of recorded events per generation.
+
+    Parameters
+    ----------
+    generation_rows : list of dict
+        Generation numbers and their event counts.
+    graphs_dir : Path, optional
+        Destination directory, defaulting to GRAPHS_DIR.
+
+    Returns
+    -------
+    Path or None
+        Saved PNG, or None for empty input.
+    """
     if not generation_rows:
         return None
 
-    GRAPHS_DIR.mkdir(parents=True, exist_ok=True)
+    graphs_dir.mkdir(parents=True, exist_ok=True)
 
     generations = [to_int(row["generation"]) for row in generation_rows]
     counts = [to_int(row["event_count"]) or 0 for row in generation_rows]
 
-    path = GRAPHS_DIR / "generation_completed_count_bar.png"
+    path = graphs_dir / "generation_completed_count_bar.png"
 
     plt.figure(figsize=(10, 5))
     plt.bar(generations, counts)
@@ -270,16 +281,30 @@ def save_generation_count_bar(generation_rows: list[dict]) -> Path | None:
     return path
 
 
-def save_generation_cumulative_line(generation_rows: list[dict]) -> Path | None:
+def save_generation_cumulative_line(generation_rows: list[dict], graphs_dir: Path = GRAPHS_DIR) -> Path | None:
+    """Plot cumulative event counts by generation.
+
+    Parameters
+    ----------
+    generation_rows : list of dict
+        Generation numbers and their cumulative event totals.
+    graphs_dir : Path, optional
+        Destination directory, defaulting to GRAPHS_DIR.
+
+    Returns
+    -------
+    Path or None
+        Saved PNG, or None for empty input.
+    """
     if not generation_rows:
         return None
 
-    GRAPHS_DIR.mkdir(parents=True, exist_ok=True)
+    graphs_dir.mkdir(parents=True, exist_ok=True)
 
     generations = [to_int(row["generation"]) for row in generation_rows]
     cumulative = [to_int(row["cumulative_events"]) or 0 for row in generation_rows]
 
-    path = GRAPHS_DIR / "generation_cumulative_timeline.png"
+    path = graphs_dir / "generation_cumulative_timeline.png"
 
     plt.figure(figsize=(10, 5))
     plt.plot(generations, cumulative, marker="o")
@@ -293,11 +318,25 @@ def save_generation_cumulative_line(generation_rows: list[dict]) -> Path | None:
     return path
 
 
-def save_generation_duration_proxy_line(proxy_rows: list[dict]) -> Path | None:
+def save_generation_duration_proxy_line(proxy_rows: list[dict], graphs_dir: Path = GRAPHS_DIR) -> Path | None:
+    """Plot each generation's last recorded event index.
+
+    Parameters
+    ----------
+    proxy_rows : list of dict
+        Generation numbers and their last occurrence indices.
+    graphs_dir : Path, optional
+        Destination directory, defaulting to GRAPHS_DIR.
+
+    Returns
+    -------
+    Path or None
+        Saved PNG, or None when no nonzero index is available.
+    """
     if not proxy_rows:
         return None
 
-    GRAPHS_DIR.mkdir(parents=True, exist_ok=True)
+    graphs_dir.mkdir(parents=True, exist_ok=True)
 
     generations = [to_int(row["generation"]) for row in proxy_rows]
     last_indexes = [to_int(row["last_occurrence_index"]) or 0 for row in proxy_rows]
@@ -305,7 +344,7 @@ def save_generation_duration_proxy_line(proxy_rows: list[dict]) -> Path | None:
     if not any(last_indexes):
         return None
 
-    path = GRAPHS_DIR / "generation_duration_proxy.png"
+    path = graphs_dir / "generation_duration_proxy.png"
 
     plt.figure(figsize=(10, 5))
     plt.plot(generations, last_indexes, marker="o")
@@ -319,8 +358,22 @@ def save_generation_duration_proxy_line(proxy_rows: list[dict]) -> Path | None:
     return path
 
 
-def graph_md(path: Path) -> str:
-    rel = path.relative_to(OUTPUT_REPORT.parent).as_posix()
+def graph_md(path: Path, report: Path = OUTPUT_REPORT) -> str:
+    """Link to a graph relative to its Markdown report.
+
+    Parameters
+    ----------
+    path : Path
+        PNG under the report directory.
+    report : Path, optional
+        Markdown file, defaulting to OUTPUT_REPORT.
+
+    Returns
+    -------
+    str
+        Markdown image reference followed by a blank line.
+    """
+    rel = path.relative_to(report.parent).as_posix()
     return f"![{path.stem}]({rel})\n\n"
 
 
@@ -331,8 +384,28 @@ def write_report(
     proxy_rows: list[dict],
     fallback_rows: list[dict],
     graphs: list[Path],
+    report: Path = OUTPUT_REPORT,
 ):
-    OUTPUT_REPORT.parent.mkdir(parents=True, exist_ok=True)
+    """Write the timeline and relative image links to a Markdown file.
+
+    Parameters
+    ----------
+    selected_controller : dict or None
+        Controller used to summarize child jobs, if available.
+    controller_candidates : list of dict
+        Possible controllers identified in the Slurm logs.
+    generation_rows : list of dict
+        Per-generation and cumulative event counts.
+    proxy_rows : list of dict
+        Event positions used to estimate progress.
+    fallback_rows : list of dict
+        Entity completion records for runs without generation events.
+    graphs : list of Path
+        Plots to embed beneath the report directory.
+    report : Path, optional
+        Markdown destination, defaulting to OUTPUT_REPORT.
+    """
+    report.parent.mkdir(parents=True, exist_ok=True)
 
     max_generation = max(
         [to_int(row["generation"]) or 0 for row in generation_rows],
@@ -343,7 +416,7 @@ def write_report(
         for row in generation_rows
     )
 
-    with OUTPUT_REPORT.open("w") as f:
+    with report.open("w") as f:
         f.write("# Generation Timeline Report\n\n")
         f.write(
             "This report summarizes generation-level progress for controller-style evolutionary runs. "
@@ -449,7 +522,7 @@ def write_report(
         f.write("## Visualizations\n\n")
         if graphs:
             for graph in graphs:
-                f.write(graph_md(graph))
+                f.write(graph_md(graph, report))
         else:
             f.write("_No generation graphs were produced because generation metrics were not available._\n\n")
 
@@ -478,15 +551,14 @@ def write_report(
 
 
 def main():
-    print(f"[INFO] Reading run metrics: {RUN_METRICS_CSV}")
-    print(f"[INFO] Reading Slurm summary: {SLURM_SUMMARY_CSV}")
-    print(f"[INFO] Reading run comparison: {RUN_COMPARISON_CSV}")
-    print(f"[INFO] Writing report: {OUTPUT_REPORT}")
-    print(f"[INFO] Writing graphs: {GRAPHS_DIR}")
-
-    run_metrics_rows = read_csv_rows(RUN_METRICS_CSV)
-    slurm_rows = read_csv_rows(SLURM_SUMMARY_CSV)
-    read_csv_rows(RUN_COMPARISON_CSV)
+    parser = argparse.ArgumentParser(description="Build the timeline from extracted generation events.")
+    parser.add_argument("--input", type=Path, default=BASE_DIR / "run_metrics.csv")
+    parser.add_argument("--output-dir", type=Path, default=BASE_DIR)
+    args = parser.parse_args()
+    graphs_dir = args.output_dir / GRAPHS_DIR.name
+    report = args.output_dir / OUTPUT_REPORT.name
+    run_metrics_rows = read_csv_rows(args.input)
+    slurm_rows = read_csv_rows(args.input.parent / "slurm_summary.csv")
 
     if not run_metrics_rows:
         print("[ERROR] No rows found in run_metrics.csv. Cannot build generation timeline.")
@@ -502,15 +574,15 @@ def main():
 
     graphs = []
 
-    graph = save_generation_count_bar(generation_rows)
+    graph = save_generation_count_bar(generation_rows, graphs_dir)
     if graph:
         graphs.append(graph)
 
-    graph = save_generation_cumulative_line(generation_rows)
+    graph = save_generation_cumulative_line(generation_rows, graphs_dir)
     if graph:
         graphs.append(graph)
 
-    graph = save_generation_duration_proxy_line(proxy_rows)
+    graph = save_generation_duration_proxy_line(proxy_rows, graphs_dir)
     if graph:
         graphs.append(graph)
 
@@ -521,11 +593,12 @@ def main():
         proxy_rows=proxy_rows,
         fallback_rows=fallback_rows,
         graphs=graphs,
+        report=report,
     )
 
     print("[SUCCESS] Generation timeline report generated.")
-    print(f"[SUCCESS] Report: {OUTPUT_REPORT}")
-    print(f"[SUCCESS] Graphs: {GRAPHS_DIR}")
+    print(f"[SUCCESS] Report: {report}")
+    print(f"[SUCCESS] Graphs: {graphs_dir}")
 
 
 if __name__ == "__main__":

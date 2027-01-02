@@ -1,20 +1,12 @@
-"""
-Creates a Pareto KPI summary card from the existing Pareto report.
-What it shows:
-how many non-dominated solutions the generation produced
+"""Generate a Markdown card and a PNG from a global Pareto report."""
 
-"""
-
+import argparse
 from pathlib import Path
 import re
 import matplotlib.pyplot as plt
 
 
 BASE_DIR = Path(__file__).resolve().parents[1] / "results" / "analysis"
-INPUT_REPORT = BASE_DIR / "global_data_pareto_report.md"
-OUTPUT_REPORT = BASE_DIR / "pareto_kpi_summary.md"
-GRAPHS_DIR = BASE_DIR / "pareto_kpi_graphs"
-OUTPUT_GRAPH = GRAPHS_DIR / "pareto_kpi_bar.png"
 
 
 def read_text(path: Path) -> str:
@@ -38,7 +30,24 @@ def extract_int_metric(text: str, label: str) -> int:
 
 
 def extract_pareto_metrics(text: str) -> dict:
-    return {
+    """Read summary counts, including separate unscored and malformed totals when available.
+
+    Parameters
+    ----------
+    text : str
+        Markdown produced by the global fitness report.
+
+    Returns
+    -------
+    dict
+        Counts by label. Older reports only include a combined missing count.
+
+    Raises
+    ------
+    ValueError
+        If a required count is missing.
+    """
+    metrics = {
         "Total entities": extract_int_metric(text, "Total entities"),
         "Completed entities": extract_int_metric(text, "Completed entities"),
         "Finite fitness tuples": extract_int_metric(text, "Finite fitness tuples"),
@@ -46,6 +55,10 @@ def extract_pareto_metrics(text: str) -> dict:
         "Missing or malformed fitness": extract_int_metric(text, "Missing or malformed fitness"),
         "Pareto front size": extract_int_metric(text, "Pareto front size"),
     }
+    if "Unscored entities" in text:
+        for label in ("Unscored entities", "Malformed fitness"):
+            metrics[label] = extract_int_metric(text, label)
+    return metrics
 
 
 def safe_percent(part: int, whole: int) -> float:
@@ -55,6 +68,18 @@ def safe_percent(part: int, whole: int) -> float:
 
 
 def build_interpretation(metrics: dict) -> list[str]:
+    """Describe the fractions of checkpoint IDs scored and on the front.
+
+    Parameters
+    ----------
+    metrics : dict
+        Counts from the global Pareto report.
+
+    Returns
+    -------
+    list of str
+        Markdown bullets using the cumulative ID count as the denominator.
+    """
     total = metrics["Total entities"]
     completed = metrics["Completed entities"]
     finite = metrics["Finite fitness tuples"]
@@ -72,27 +97,19 @@ def build_interpretation(metrics: dict) -> list[str]:
         f"- Among finite-fitness entities, {pareto_finite_rate:.1f}% were on the Pareto front.",
     ]
 
-    if pareto == 0:
-        lines.append(
-            "- No Pareto-front solutions were found, which suggests the finite-fitness pool was empty or malformed."
-        )
-    elif pareto_finite_rate >= 40:
-        lines.append(
-            "- A large share of finite entities are non-dominated, meaning the generation produced many useful tradeoff candidates."
-        )
-    elif pareto_finite_rate >= 15:
-        lines.append(
-            "- The Pareto front has a moderate size, suggesting several useful tradeoff candidates were produced."
-        )
-    else:
-        lines.append(
-            "- The Pareto front is relatively small, meaning only a few entities were competitive tradeoff solutions."
-        )
-
     return lines
 
 
 def make_pareto_kpi_graph(metrics: dict, output_path: Path) -> None:
+    """Save a bar chart of cumulative checkpoint counts.
+
+    Parameters
+    ----------
+    metrics : dict
+        Counts from the global Pareto report.
+    output_path : Path
+        Output PNG to create or replace, creating parent directories as needed.
+    """
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     labels = [
@@ -109,8 +126,8 @@ def make_pareto_kpi_graph(metrics: dict, output_path: Path) -> None:
 
     plt.figure(figsize=(8, 5))
     plt.bar(labels, values)
-    plt.title("Pareto KPI Summary")
-    plt.ylabel("Count")
+    plt.title("Pareto front across the global checkpoint")
+    plt.ylabel("Cumulative entity count")
 
     for index, value in enumerate(values):
         plt.text(index, value, str(value), ha="center", va="bottom")
@@ -121,6 +138,22 @@ def make_pareto_kpi_graph(metrics: dict, output_path: Path) -> None:
 
 
 def write_markdown_report(metrics: dict, graph_path: Path, output_path: Path) -> None:
+    """Write checkpoint counts with a relative link to the generated plot.
+
+    Parameters
+    ----------
+    metrics : dict
+        Counts from the global Pareto report.
+    graph_path : Path
+        PNG within the directory containing the summary.
+    output_path : Path
+        Markdown file to create or overwrite. Creates missing parent directories.
+
+    Raises
+    ------
+    ValueError
+        If the graph is outside the report directory.
+    """
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     total = metrics["Total entities"]
@@ -135,7 +168,8 @@ def write_markdown_report(metrics: dict, graph_path: Path, output_path: Path) ->
 
     with output_path.open("w") as f:
         f.write("# Pareto KPI Summary\n\n")
-        f.write("This summary converts the Pareto report into a small dashboard-style KPI card.\n\n")
+        f.write("Counts cover cumulative IDs in the global Pareto report. "
+                "The saved population can be smaller.\n\n")
 
         f.write("## KPI Card\n\n")
         f.write("| Metric | Value |\n")
@@ -144,7 +178,11 @@ def write_markdown_report(metrics: dict, graph_path: Path, output_path: Path) ->
         f.write(f"| Completed entities | {metrics['Completed entities']} |\n")
         f.write(f"| Finite fitness entities | {metrics['Finite fitness tuples']} |\n")
         f.write(f"| Infinite fitness entities | {metrics['Infinite fitness tuples']} |\n")
-        f.write(f"| Missing or malformed fitness | {metrics['Missing or malformed fitness']} |\n")
+        if "Unscored entities" in metrics:
+            f.write(f"| Unscored entities | {metrics['Unscored entities']} |\n")
+            f.write(f"| Malformed fitness | {metrics['Malformed fitness']} |\n")
+        else:
+            f.write(f"| Missing or malformed fitness | {metrics['Missing or malformed fitness']} |\n")
         f.write(f"| Pareto front size | {metrics['Pareto front size']} |\n")
         f.write(f"| Finite fitness rate | {finite_rate:.1f}% |\n")
         f.write(f"| Pareto front as % of total entities | {pareto_total_rate:.1f}% |\n")
@@ -157,27 +195,22 @@ def write_markdown_report(metrics: dict, graph_path: Path, output_path: Path) ->
         for line in build_interpretation(metrics):
             f.write(line + "\n")
 
-        f.write("\n## What This Shows\n\n")
-        f.write(
-            "The Pareto front size shows how many non-dominated solutions the generation produced. "
-            "These are the candidates that represent the best tradeoffs between the optimization objectives.\n"
-        )
+        f.write("- The front counts every nondominated ID, including separate IDs with identical scores.\n")
 
 
 def main():
-    print(f"[INFO] Reading Pareto report: {INPUT_REPORT}")
-    print(f"[INFO] Writing KPI report: {OUTPUT_REPORT}")
-    print(f"[INFO] Writing graph: {OUTPUT_GRAPH}")
-
-    text = read_text(INPUT_REPORT)
-    metrics = extract_pareto_metrics(text)
-
-    make_pareto_kpi_graph(metrics, OUTPUT_GRAPH)
-    write_markdown_report(metrics, OUTPUT_GRAPH, OUTPUT_REPORT)
-
-    print("[SUCCESS] Pareto KPI summary generated.")
-    print(f"[SUCCESS] Report: {OUTPUT_REPORT}")
-    print(f"[SUCCESS] Graph: {OUTPUT_GRAPH}")
+    """Read the requested Pareto report and write its summary and chart."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, help="Global Pareto report, by default in the output directory.")
+    parser.add_argument("--output-dir", type=Path, default=BASE_DIR, help="Directory for the summary and PNG.")
+    args = parser.parse_args()
+    report = args.input or args.output_dir / "global_data_pareto_report.md"
+    graph = args.output_dir / "pareto_kpi_graphs" / "pareto_kpi_bar.png"
+    output = args.output_dir / "pareto_kpi_summary.md"
+    metrics = extract_pareto_metrics(read_text(report))
+    make_pareto_kpi_graph(metrics, graph)
+    write_markdown_report(metrics, graph, output)
+    print(f"Wrote {output} and {graph}")
 
 
 if __name__ == "__main__":
