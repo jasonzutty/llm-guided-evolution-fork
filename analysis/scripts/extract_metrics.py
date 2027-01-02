@@ -9,6 +9,11 @@ import pickle
 import re
 import math
 
+if __package__:
+    from .objectives import classify_fitness
+else:
+    from objectives import classify_fitness
+
 JOB_ID_FROM_FILENAME_PATTERNS = [
     re.compile(r"slurm-(\d+)\.out$", re.IGNORECASE),
     re.compile(r".*-(\d+)\.out$", re.IGNORECASE),
@@ -93,7 +98,21 @@ def extract_text_metric_rows(path: Path) -> list[dict]:
     return rows
 
 
-def extract_pickle_metric_rows(path: Path) -> list[dict]:
+def extract_pickle_metric_rows(path: Path, include_hist: bool = False) -> list[dict]:
+    """Extract one checkpoint's metric rows, including missing fitness.
+
+    Parameters
+    ----------
+    path : Path
+        Trusted local pickle to deserialize.
+    include_hist : bool, optional
+        Include history-only IDs. Active records always win. Defaults to False.
+
+    Returns
+    -------
+    list of dict
+        Long-form metrics with a source and whole-pair classification per ID.
+    """
     rows = []
     source_file = str(path.as_posix())
 
@@ -118,41 +137,48 @@ def extract_pickle_metric_rows(path: Path) -> list[dict]:
     if isinstance(global_data_ancestry, dict):
         rows.append(make_row(source_file, "", "global_data_ancestry_count", str(len(global_data_ancestry)), 1))
 
-    # Per-entity metrics from GLOBAL_DATA
-    if isinstance(global_data, dict):
-        for entity_id, payload in global_data.items():
-            if not isinstance(payload, dict):
-                continue
+    # Resolve histories before flattening so stale components never fill a partial pair.
+    active = global_data if isinstance(global_data, dict) else {}
+    history = global_data_hist if include_hist and isinstance(global_data_hist, dict) else {}
+    records = {**history, **active}
+    for entity_id, payload in records.items():
+        origin = "active" if entity_id in active else "history"
+        rows.append(make_row(source_file, "", "entity_source", origin, 1, entity_id))
+        if not isinstance(payload, dict):
+            rows.append(make_row(source_file, "", "fitness_state", "malformed", 1, entity_id))
+            continue
+        state = classify_fitness(payload.get("fitness"))
+        rows.append(make_row(source_file, "", "fitness_state", state, 1, entity_id))
 
-            job_id = str(payload.get("job_id", "") or "")
-            occurrence_index = 1
+        job_id = str(payload.get("job_id", "") or "")
+        occurrence_index = 1
 
-            status = payload.get("status")
-            if status is not None:
-                rows.append(make_row(source_file, job_id, "entity_status", str(status), occurrence_index, entity_id))
+        status = payload.get("status")
+        if status is not None:
+            rows.append(make_row(source_file, job_id, "entity_status", str(status), occurrence_index, entity_id))
 
-            results_job = payload.get("results_job")
-            if results_job not in (None, ""):
-                rows.append(make_row(source_file, job_id, "results_job", str(results_job), occurrence_index, entity_id))
+        results_job = payload.get("results_job")
+        if results_job not in (None, ""):
+            rows.append(make_row(source_file, job_id, "results_job", str(results_job), occurrence_index, entity_id))
 
-            sub_flag = payload.get("sub_flag")
-            if sub_flag is not None:
-                rows.append(make_row(source_file, job_id, "sub_flag", str(sub_flag), occurrence_index, entity_id))
+        sub_flag = payload.get("sub_flag")
+        if sub_flag is not None:
+            rows.append(make_row(source_file, job_id, "sub_flag", str(sub_flag), occurrence_index, entity_id))
 
-            start_time = payload.get("start_time")
-            if is_numeric(start_time):
-                rows.append(make_row(source_file, job_id, "start_time", safe_numeric_to_str(start_time), occurrence_index, entity_id))
+        start_time = payload.get("start_time")
+        if is_numeric(start_time):
+            rows.append(make_row(source_file, job_id, "start_time", safe_numeric_to_str(start_time), occurrence_index, entity_id))
 
-            local_output = payload.get("local_output")
-            if local_output not in (None, ""):
-                rows.append(make_row(source_file, job_id, "local_output", str(local_output), occurrence_index, entity_id))
+        local_output = payload.get("local_output")
+        if local_output not in (None, ""):
+            rows.append(make_row(source_file, job_id, "local_output", str(local_output), occurrence_index, entity_id))
 
-            fitness = payload.get("fitness")
-            if isinstance(fitness, (list, tuple)):
-                for idx, fit_value in enumerate(fitness, start=1):
-                    rows.append(make_row(source_file, job_id, f"fitness_{idx}", safe_numeric_to_str(fit_value), 1, entity_id))
-            elif fitness is not None:
-                rows.append(make_row(source_file, job_id, "fitness", safe_numeric_to_str(fitness), 1, entity_id))
+        fitness = payload.get("fitness")
+        if isinstance(fitness, (list, tuple)):
+            for idx, fit_value in enumerate(fitness, start=1):
+                rows.append(make_row(source_file, job_id, f"fitness_{idx}", safe_numeric_to_str(fit_value), 1, entity_id))
+        elif fitness is not None:
+            rows.append(make_row(source_file, job_id, "fitness", safe_numeric_to_str(fitness), 1, entity_id))
 
     # Per-entity ancestry / mutation fields
     if isinstance(global_data_ancestry, dict):
@@ -160,6 +186,8 @@ def extract_pickle_metric_rows(path: Path) -> list[dict]:
             if not isinstance(payload, dict):
                 continue
 
+            if entity_id not in records:
+                rows.append(make_row(source_file, "", "entity_source", "ancestry", 1, entity_id))
             genes = payload.get("GENES")
             mutate_type = payload.get("MUTATE_TYPE")
 
@@ -205,6 +233,7 @@ def main():
     parser = argparse.ArgumentParser(description="Extract metrics from logs and pickle state artifacts.")
     parser.add_argument("--input", default=".", help="Repository root or directory to scan")
     parser.add_argument("--output", default="analysis/results/analysis/run_metrics.csv", help="Output CSV path")
+    parser.add_argument("--include-hist", action="store_true", help="Include history-only IDs once.")
     args = parser.parse_args()
 
     repo_root = Path(args.input).resolve()
@@ -214,7 +243,7 @@ def main():
     rows = []
     for path in collect_candidate_files(repo_root):
         if path.suffix == ".pkl":
-            rows.extend(extract_pickle_metric_rows(path))
+            rows.extend(extract_pickle_metric_rows(path, args.include_hist))
         else:
             rows.extend(extract_text_metric_rows(path))
 

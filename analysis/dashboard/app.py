@@ -1,8 +1,8 @@
 from pathlib import Path
+import re
 import subprocess
-import shutil
-import math
-import importlib.util
+import sys
+from tempfile import TemporaryDirectory
 
 import pandas as pd
 import streamlit as st
@@ -21,18 +21,15 @@ APP_DIR = Path(__file__).resolve().parent
 ANALYSIS_DIR = APP_DIR.parent
 
 UPLOAD_DIR = APP_DIR / "uploads"
-RESULTS_DIR = ANALYSIS_DIR / "results" / "analysis"
+SAVED_RESULTS = ANALYSIS_DIR / "results" / "analysis"
 SCRIPTS_DIR = ANALYSIS_DIR / "scripts"
-
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def read_csv(path: Path) -> pd.DataFrame:
     if not path.exists():
         return pd.DataFrame()
     try:
-        return pd.read_csv(path)
+        return pd.read_csv(path, dtype={"entity_id": str}, keep_default_na=False)
     except Exception:
         return pd.DataFrame()
 
@@ -43,59 +40,46 @@ def read_text(path: Path) -> str:
     return path.read_text(errors="ignore")
 
 
-def run_command(cmd: list[str], required: bool = True) -> None:
-    st.write("Running:", " ".join(cmd))
-    result = subprocess.run(cmd, capture_output=True, text=True)
+def display_image_if_exists(path: Path, caption: str) -> None:
+    """Render a local chart or show a missing-chart notice.
 
-    if result.stdout:
-        st.text(result.stdout)
-
-    if result.returncode != 0:
-        st.error(result.stderr)
-        if required:
-            st.stop()
-
-
-def load_script_module(script_name: str):
-    path = SCRIPTS_DIR / script_name
-    if not path.exists():
-        st.warning(f"Missing script: {path}")
-        return None
-
-    spec = importlib.util.spec_from_file_location(script_name.replace(".py", ""), path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def run_optional_visual_script(script_name: str, function_name: str, *args):
-    module = load_script_module(script_name)
-    if module is None:
-        return
-
-    if not hasattr(module, function_name):
-        st.warning(f"{script_name} does not contain function {function_name}.")
-        return
-
-    try:
-        getattr(module, function_name)(*args)
-        st.success(f"Generated output using {script_name}.")
-    except Exception as e:
-        st.warning(f"{script_name} could not run: {e}")
-
-
-def finite_mask(df: pd.DataFrame) -> pd.Series:
-    return (
-        df["fitness_1_num"].apply(lambda x: pd.notna(x) and math.isfinite(x))
-        & df["fitness_2_num"].apply(lambda x: pd.notna(x) and math.isfinite(x))
-    )
-
-
-def display_image_if_exists(path: Path, caption: str):
-    if path.exists():
-        st.image(str(path), caption=caption, use_container_width=True)
+    Parameters
+    ----------
+    path : Path
+        Expected PNG in the current analysis results directory.
+    caption : str
+        Chart label used for both the image and its fallback notice.
+    """
+    if path.is_file() and path.resolve().is_relative_to(RESULTS_DIR.resolve()):
+        st.image(str(path), caption=caption, width="stretch")
     else:
         st.info(f"{caption} not generated yet.")
+
+
+# Resolve only the plots emitted by the report writers. Browser-relative image
+# URLs point to the Streamlit app instead of the report's directory.
+_REPORT_PLOTS = {
+    "pareto_kpi_graphs/pareto_kpi_bar.png",
+    "generation_timeline_graphs/generation_completed_count_bar.png",
+    "generation_timeline_graphs/generation_cumulative_timeline.png",
+    "generation_timeline_graphs/generation_duration_proxy.png",
+}
+
+
+def _display_report(text: str) -> None:
+    """Preserve report Markdown around the generated chart lines."""
+    start = 0
+    for match in re.finditer(r"^!\[([^\]\n]*)\]\(([^)\n]+)\)$", text, re.MULTILINE):
+        if text[start:match.start()].strip():
+            st.markdown(text[start:match.start()])
+        caption, target = match.groups()
+        if target in _REPORT_PLOTS:
+            display_image_if_exists(RESULTS_DIR / target, caption.replace("_", " "))
+        else:
+            st.info("Unknown report image skipped.")
+        start = match.end()
+    if text[start:].strip():
+        st.markdown(text[start:])
 
 
 # -------------------------
@@ -103,140 +87,54 @@ def display_image_if_exists(path: Path, caption: str):
 # -------------------------
 
 st.sidebar.header("Upload Files")
-
 uploaded_files = st.sidebar.file_uploader(
-    "Upload Slurm, log, or pickle files",
+    "Upload trusted Slurm, log, or pickle files",
     type=["out", "log", "pkl"],
     accept_multiple_files=True,
 )
-
-if uploaded_files:
-    st.sidebar.write("Uploaded:", [f.name for f in uploaded_files])
+problem = st.sidebar.selectbox("Problem for uploads", ("Titanic", "CIFAR-10", "Custom"))
+if problem == "Custom":
+    objective_args = ["--directions", st.sidebar.selectbox("fitness_1 direction", ("min", "max")),
+                      st.sidebar.selectbox("fitness_2 direction", ("min", "max"))]
+else:
+    objective_args = ["--problem", "titanic" if problem == "Titanic" else "cifar10"]
 
 if st.sidebar.button("Analyze Uploaded Files"):
     if not uploaded_files:
         st.sidebar.warning("Upload at least one file first.")
     else:
-        shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
+        # Session-owned outputs keep earlier reports and other users' uploads separate.
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
+        workspace = TemporaryDirectory(dir=UPLOAD_DIR)
+        inputs = Path(workspace.name) / "inputs"
+        results = Path(workspace.name) / "results"
+        (inputs / "0").mkdir(parents=True)
+        results.mkdir()
         for uploaded_file in uploaded_files:
-            file_path = UPLOAD_DIR / uploaded_file.name
-            with file_path.open("wb") as f:
-                f.write(uploaded_file.getbuffer())
-
-        st.sidebar.success(f"Saved {len(uploaded_files)} uploaded file(s).")
-
-        # -------------------------
-        # Core pipeline scripts
-        # -------------------------
-
-        core_commands = [
-            [
-                "python3", str(SCRIPTS_DIR / "summarize_slurm.py"),
-                "--input", str(UPLOAD_DIR),
-                "--output", str(RESULTS_DIR / "slurm_summary.csv"),
-            ],
-            [
-                "python3", str(SCRIPTS_DIR / "inventory_runs.py"),
-                "--input", str(UPLOAD_DIR),
-                "--output", str(RESULTS_DIR / "run_inventory.csv"),
-            ],
-            [
-                "python3", str(SCRIPTS_DIR / "extract_metrics.py"),
-                "--input", str(UPLOAD_DIR),
-                "--output", str(RESULTS_DIR / "run_metrics.csv"),
-            ],
-            [
-                "python3", str(SCRIPTS_DIR / "entity_metrics_summary.py"),
-                "--input", str(RESULTS_DIR / "run_metrics.csv"),
-                "--output", str(RESULTS_DIR / "entity_metrics_summary.csv"),
-                "--report-output", str(RESULTS_DIR / "entity_metrics_report.md"),
-            ],
-            [
-                "python3", str(SCRIPTS_DIR / "build_failure_report.py"),
-                "--input", str(RESULTS_DIR / "slurm_summary.csv"),
-                "--counts-output", str(RESULTS_DIR / "failure_counts.csv"),
-                "--report-output", str(RESULTS_DIR / "failure_report.md"),
-            ],
-            [
-                "python3", str(SCRIPTS_DIR / "compare_runs.py"),
-                "--slurm-input", str(RESULTS_DIR / "slurm_summary.csv"),
-                "--inventory-input", str(RESULTS_DIR / "run_inventory.csv"),
-                "--metrics-input", str(RESULTS_DIR / "run_metrics.csv"),
-                "--output", str(RESULTS_DIR / "run_comparison.csv"),
-            ],
-            [
-                "python3", str(SCRIPTS_DIR / "export_dashboard_data.py"),
-                "--slurm-input", str(RESULTS_DIR / "slurm_summary.csv"),
-                "--comparison-input", str(RESULTS_DIR / "run_comparison.csv"),
-                "--failure-input", str(RESULTS_DIR / "failure_counts.csv"),
-                "--metrics-input", str(RESULTS_DIR / "run_metrics.csv"),
-                "--output-dir", str(RESULTS_DIR),
-            ],
-        ]
-
-        st.subheader("Pipeline Run")
-        for cmd in core_commands:
-            run_command(cmd, required=True)
-
-        # -------------------------
-        # Visualization/report scripts
-        # -------------------------
-
-        st.subheader("Visualization Script Run")
-
-        run_optional_visual_script(
-            "plot_controller_activity.py",
-            "generate_controller_activity_chart",
-            str(RESULTS_DIR / "slurm_summary.csv"),
-            str(RESULTS_DIR / "controller_activity_summary.png"),
-        )
-
-        run_optional_visual_script(
-            "plot_entity_status.py",
-            "generate_entity_status_chart",
-            str(RESULTS_DIR / "entity_metrics_summary.csv"),
-            str(RESULTS_DIR / "entity_status_summary.png"),
-        )
-
-        run_optional_visual_script(
-            "plot_fitness_quality.py",
-            "generate_fitness_quality_chart",
-            str(RESULTS_DIR / "entity_metrics_summary.csv"),
-            str(RESULTS_DIR / "fitness_quality_summary.png"),
-        )
-
-        run_optional_visual_script(
-            "generate_leaderboard.py",
-            "generate_leaderboard",
-            str(RESULTS_DIR / "entity_metrics_summary.csv"),
-            str(RESULTS_DIR / "top_10_leaderboard.csv"),
-        )
-
-        # These scripts are written as standalone scripts with hardcoded analysis/results/analysis paths.
-        # They run after the core outputs exist.
-        run_command(["python3", str(SCRIPTS_DIR / "generation_timeline.py")], required=False)
-
-        # Build Pareto report from first uploaded pickle, if any exists.
-        uploaded_pkls = sorted(UPLOAD_DIR.glob("*.pkl"))
-        if uploaded_pkls:
-            run_command(
-                [
-                    "python3", str(SCRIPTS_DIR / "global_data_fitness_report.py"),
-                    "--input", str(uploaded_pkls[0]),
-                    "--output", str(RESULTS_DIR / "global_data_pareto_report.md"),
-                ],
-                required=False,
+            folder = inputs / "0" if uploaded_file.name.endswith(".log") else inputs
+            file_path = folder / Path(uploaded_file.name).name
+            if file_path.exists():
+                st.error("Please upload files with distinct names.")
+                st.stop()
+            file_path.write_bytes(uploaded_file.getbuffer())
+        with st.spinner("Analyzing uploaded files…"):
+            result = subprocess.run(
+                [sys.executable, SCRIPTS_DIR / "run_analysis.py", "--input", inputs,
+                 "--output-dir", results, *objective_args],
+                cwd=inputs.parent, capture_output=True, text=True,
             )
+            if result.returncode:
+                st.error("Analysis failed")
+                st.code(result.stderr or result.stdout)
+                st.stop()
+        if "upload_workspace" in st.session_state:
+            st.session_state.upload_workspace.cleanup()
+        st.session_state.upload_workspace = workspace
 
-            run_command(["python3", str(SCRIPTS_DIR / "pareto_summary_card.py")], required=False)
-        else:
-            st.info("No .pkl uploaded, so Pareto report scripts were skipped.")
-
-        st.session_state["analysis_complete"] = True
-        st.success("Analysis complete. Dashboard outputs updated.")
-        st.rerun()
+if "upload_workspace" in st.session_state and st.sidebar.button("Return to saved reports"):
+    st.session_state.pop("upload_workspace").cleanup()
+RESULTS_DIR = (Path(st.session_state.upload_workspace.name) / "results"
+               if "upload_workspace" in st.session_state else SAVED_RESULTS)
 
 
 # -------------------------
@@ -292,14 +190,14 @@ with tab1:
         col2.metric("Failed Runs", int(failed_runs))
         col3.metric("Completed Runs", int(completed_runs))
 
-        st.dataframe(slurm_summary, use_container_width=True)
+        st.dataframe(slurm_summary, width="stretch")
     else:
         st.info("Upload a Slurm `.out` or `.log` file to populate run health.")
 
     st.subheader("Failure Breakdown")
 
     if not failure_counts.empty:
-        st.dataframe(failure_counts, use_container_width=True)
+        st.dataframe(failure_counts, width="stretch")
 
         if {"group_type", "group_value", "count"}.issubset(failure_counts.columns):
             failure_df = failure_counts[failure_counts["group_type"] == "failure_reason"]
@@ -324,7 +222,7 @@ with tab1:
                 if c != "job_id":
                     controller_df[c] = pd.to_numeric(controller_df[c], errors="coerce").fillna(0)
 
-            st.dataframe(controller_df, use_container_width=True)
+            st.dataframe(controller_df, width="stretch")
 
             numeric_cols = [c for c in available if c != "job_id"]
             st.bar_chart(controller_df.set_index("job_id")[numeric_cols])
@@ -339,83 +237,56 @@ with tab1:
 with tab2:
     st.header("Entity Fitness")
 
-    finite_df = pd.DataFrame()
-
-    if not entity_summary.empty and {"fitness_1", "fitness_2"}.issubset(entity_summary.columns):
-        df = entity_summary.copy()
-
-        df["fitness_1_num"] = pd.to_numeric(df["fitness_1"], errors="coerce")
-        df["fitness_2_num"] = pd.to_numeric(df["fitness_2"], errors="coerce")
-
-        finite = finite_mask(df)
-
-        infinite = (
-            df["fitness_1"].astype(str).isin(["inf", "-inf"])
-            | df["fitness_2"].astype(str).isin(["inf", "-inf"])
-        )
-
-        missing = ~(finite | infinite)
-
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("Total Entities", int(len(df)))
-        col2.metric("Finite Fitness", int(finite.sum()))
-        col3.metric("Infinite Fitness", int(infinite.sum()))
-        col4.metric("Missing / Malformed", int(missing.sum()))
-
-        quality_df = pd.DataFrame({
-            "category": ["finite", "infinite", "missing/malformed"],
-            "count": [int(finite.sum()), int(infinite.sum()), int(missing.sum())],
-        })
-
-        st.bar_chart(quality_df.set_index("category")["count"])
-
-        finite_df = df[finite].copy()
+    if entity_summary.empty:
+        st.info("Upload a global checkpoint to populate entity fitness.")
+    elif not {"fitness_state", "entity_source", "objective_1", "objective_2",
+              "direction_1", "direction_2"}.issubset(entity_summary):
+        st.info("Rebuild this summary with the current analysis pipeline to include objective directions.")
+    else:
+        summary = entity_summary.iloc[0]
+        labels = {f"fitness_{i}": f"{summary[f'objective_{i}']} ({summary[f'direction_{i}']})"
+                  for i in (1, 2)}
+        ancestry = entity_summary["entity_source"] == "ancestry"
+        entities = entity_summary.loc[~ancestry]
+        counts = entities["fitness_state"].value_counts()
+        st.caption("Cumulative unique candidates across checkpoints. The saved population is a subset.")
+        cards = {
+            "Candidate IDs": len(entities),
+            "Finite Fitness": counts.get("finite", 0),
+            "Infinite Fitness": counts.get("invalid", 0),
+            "Unscored": counts.get("unscored", 0),
+            "Malformed": counts.get("malformed", 0),
+            "Ancestry Only": ancestry.sum(),
+        }
+        for col, (label, count) in zip(st.columns(len(cards)), cards.items()):
+            col.metric(label, int(count))
+        st.bar_chart(counts.rename("count"))
+        st.caption("First objective — " + labels["fitness_1"] + ". Second objective — " + labels["fitness_2"] + ".")
 
         st.subheader("Top Individuals")
-
+        finite_df = entities.loc[entities["fitness_state"] == "finite"].copy()
+        for column in labels:
+            finite_df[column] = pd.to_numeric(finite_df[column])
         if not leaderboard.empty:
-            st.dataframe(leaderboard, use_container_width=True)
+            st.dataframe(leaderboard.rename(columns=labels), width="stretch")
         elif not finite_df.empty:
-            finite_df = finite_df.sort_values("fitness_1_num", ascending=False)
-
-            show_cols = [
-                "entity_id",
-                "job_id",
-                "results_job",
-                "entity_status",
-                "fitness_1",
-                "fitness_2",
-                "most_common_mutate_type",
-            ]
-            show_cols = [c for c in show_cols if c in finite_df.columns]
-
-            st.dataframe(finite_df[show_cols].head(10), use_container_width=True)
+            ranked = finite_df.sort_values(
+                ["fitness_1", "fitness_2", "entity_id"],
+                ascending=[summary["direction_1"] == "min", summary["direction_2"] == "min", True],
+            )
+            st.dataframe(ranked[["entity_id", *labels]].head(10).rename(columns=labels), width="stretch")
         else:
             st.info("No finite fitness rows available.")
 
-        st.subheader("Pareto Scatter")
-
+        st.subheader("Objective Scatter")
         if not finite_df.empty:
             fig, ax = plt.subplots(figsize=(9, 6))
-
-            ax.scatter(
-                finite_df["fitness_2_num"],
-                finite_df["fitness_1_num"],
-                alpha=0.7,
-                label="Finite entities",
-            )
-
-            ax.set_xlabel("fitness_2")
-            ax.set_ylabel("fitness_1")
-            ax.set_title("Pareto Scatter: Finite Fitness Points")
-            ax.legend()
-
+            ax.scatter(finite_df["fitness_2"], finite_df["fitness_1"], alpha=0.7)
+            ax.set_xlabel(labels["fitness_2"])
+            ax.set_ylabel(labels["fitness_1"])
             st.pyplot(fig)
-            st.caption("Only finite fitness rows are plotted. Infinite or missing fitness values are excluded.")
-        else:
-            st.info("No finite fitness points available for Pareto scatter.")
-    else:
-        st.info("Upload a `.pkl` file to populate entity fitness, leaderboard, and Pareto views.")
+            plt.close(fig)
+            st.caption("All finite candidates are shown. See Reports for the Pareto front.")
 
 
 # -------------------------
@@ -484,7 +355,7 @@ with tab4:
         st.subheader(report_path.name)
         text = read_text(report_path)
         if text:
-            st.markdown(text)
+            _display_report(text)
         else:
             st.info(f"Report not found: `{report_path}`")
 
@@ -498,26 +369,26 @@ with tab5:
 
     st.subheader("Run Inventory")
     if not run_inventory.empty:
-        st.dataframe(run_inventory, use_container_width=True)
+        st.dataframe(run_inventory, width="stretch")
     else:
         st.info("No run inventory available.")
 
     st.subheader("Run Comparison")
     if not run_comparison.empty:
-        st.dataframe(run_comparison, use_container_width=True)
+        st.dataframe(run_comparison, width="stretch")
     else:
         st.info("No run comparison available.")
 
     st.subheader("Run Metrics")
     run_metrics = read_csv(RESULTS_DIR / "run_metrics.csv")
     if not run_metrics.empty:
-        st.dataframe(run_metrics, use_container_width=True)
+        st.dataframe(run_metrics, width="stretch")
     else:
         st.info("No run metrics available.")
 
     st.subheader("Entity Metrics Summary")
     if not entity_summary.empty:
-        st.dataframe(entity_summary, use_container_width=True)
+        st.dataframe(entity_summary, width="stretch")
     else:
         st.info("No entity metrics summary available.")
 
@@ -528,12 +399,12 @@ with tab5:
 
     if not dashboard_runs.empty:
         st.write("dashboard_runs.csv")
-        st.dataframe(dashboard_runs, use_container_width=True)
+        st.dataframe(dashboard_runs, width="stretch")
 
     if not dashboard_failures.empty:
         st.write("dashboard_failures.csv")
-        st.dataframe(dashboard_failures, use_container_width=True)
+        st.dataframe(dashboard_failures, width="stretch")
 
     if not dashboard_metrics.empty:
         st.write("dashboard_metrics.csv")
-        st.dataframe(dashboard_metrics, use_container_width=True)
+        st.dataframe(dashboard_metrics, width="stretch")

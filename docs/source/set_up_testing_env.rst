@@ -109,3 +109,23 @@ uses PyTorch 2.7.0 and torchvision 0.22.0 on this platform. Once any jobs
 using the environment have finished, run ``uv sync --locked --python 3.12``
 from the repository root. Include ``--group mlx`` if that environment also
 hosts the MLX server. The separate MLX-only server above needs no PyTorch.
+
+Review the saved experiment
+---------------------------
+
+After the local Titanic run writes a global checkpoint, use the full
+experiment environment at the repository root. Only load trusted pickle
+files. Run the following commands to build reports and start Streamlit.
+
+.. code-block:: bash
+
+   uv run --locked python analysis/scripts/run_analysis.py --input titanic_test/mlx --problem titanic
+   uv run --locked python -m streamlit run analysis/dashboard/app.py --server.address 127.0.0.1
+
+Open the printed local URL or view the static
+``analysis/results/analysis/dashboard.html``. Rebuilding replaces generated
+reports. The latest global checkpoint contains cumulative candidate IDs.
+The leaderboard minimizes both Titanic error counts. For CIFAR-10, supply
+its run directory and ``--problem cifar10`` to maximize validation accuracy
+and minimize parameter count. See ``analysis/PIPELINE.md`` for custom directions.
+Stop the dashboard with Ctrl-C.

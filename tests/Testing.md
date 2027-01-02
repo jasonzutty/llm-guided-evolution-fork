@@ -18,6 +18,16 @@ The [selection tests](operators/test_selection.py) check exact tournament counts
 
 [conftest.py](conftest.py) blocks Python socket connections and DNS lookups unless live tests are enabled. It puts a failing `sbatch` command first on the test process's path unless Slurm is enabled. These checks catch accidental calls. Use an isolated environment for untrusted code.
 
+### Analysis and dashboard checks
+
+From the repository root with the full experiment environment, run the analysis suite.
+
+```bash
+uv run --locked python -m pytest -q tests/test_analysis_objectives.py tests/test_analysis_pareto.py tests/test_analysis_streamlit.py
+```
+
+The [objective tests](test_analysis_objectives.py) and [Pareto tests](test_analysis_pareto.py) use temporary checkpoints to verify counts, ties, history, direction handling and chart output. The [Streamlit tests](test_analysis_streamlit.py) upload synthetic data, read all four inline chart images and return to the saved reports. These tests use temporary files and need no live server. The lightweight test group skips checks that require plotting, pandas or Streamlit.
+
 ### MLX sampling without a model
 
 The [sampling regression](test_mlx_sampling.py) checks that bfloat16 rounding at `top_p=0.1` leaves a valid choice, including when token ID 0 leads. The default test environment skips this check. PRs run it separately on Ubuntu using the locked MLX and MLX-LM versions with the CPU backend.

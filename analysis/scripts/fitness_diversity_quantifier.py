@@ -6,7 +6,7 @@ are produced by runs launched via `pace_ice_island_controller.sbatch`, extracts
 fitness tuples, and emits per-generation statistics along with a CSV summary.
 
 Example:
-    python analysis/scripts/fitness_diversity_quantifier.py qwen_focus_3 --include-hist
+    python analysis/scripts/fitness_diversity_quantifier.py qwen_focus_3 --problem cifar10 --include-hist
 """
 
 from __future__ import annotations
@@ -15,17 +15,22 @@ import argparse
 import csv
 import math
 import pickle
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean, median, stdev
-from typing import Iterable, List, Sequence, Tuple
+from typing import List, Sequence, Tuple
 
 from deap import base, creator
 from deap.tools import emo
 
-# Default to the project's standard fitness weights. We avoid importing the
-# project module directly to keep this script self-contained and to prevent
-# environments without those dependencies from failing during import.
+if __package__:
+    from .objectives import add_objective_arguments, classify_fitness, resolve_objectives
+else:
+    from objectives import add_objective_arguments, classify_fitness, resolve_objectives
+
+# Only the accuracy/parameter area formulas depend on these signs.
+# DEAP crowding uses distances between raw objective values.
 FITNESS_WEIGHTS = (1.0, -1.0)
 
 
@@ -60,10 +65,14 @@ class GenerationSummary:
     crowding: CrowdingStats
     pareto_front_area: float | None = None
     dominated_pareto_area: float | None = None
+    unscored_entries: int = 0
+    malformed_entries: int = 0
+    labels: Tuple[str, str] = ("fitness_1", "fitness_2")
+    directions: Tuple[str, str] = ("max", "min")
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Quantify fitness diversity per generation.")
+    parser = argparse.ArgumentParser(description="Quantify cumulative fitness diversity at each global checkpoint.")
     parser.add_argument(
         "run_directory",
         type=Path,
@@ -72,7 +81,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-hist",
         action="store_true",
-        help="Include entries from GLOBAL_DATA_HIST alongside GLOBAL_DATA.",
+        help="Also include IDs present only in GLOBAL_DATA_HIST.",
     )
     parser.add_argument(
         "--limit",
@@ -91,6 +100,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Process and print results without writing the CSV file.",
     )
+    add_objective_arguments(parser)
     return parser.parse_args()
 
 
@@ -106,37 +116,6 @@ def load_pickle(path: Path) -> dict:
     print(f"[DEBUG] Loading pickle: {path}")
     with path.open("rb") as handle:
         return pickle.load(handle)
-
-
-def iter_fitness_values(
-    dataset: dict | None,
-) -> Iterable[Tuple[float, ...]]:
-    if not dataset:
-        return []
-
-    valid_values: List[Tuple[float, ...]] = []
-    for gene_id, attributes in dataset.items():
-        fitness = attributes.get("fitness")
-        if is_valid_fitness_tuple(fitness):
-            valid_values.append(tuple(float(x) for x in fitness))
-        else:
-            print(f"[DEBUG] Skipping invalid fitness for gene {gene_id}: {fitness}")
-    return valid_values
-
-
-def is_valid_fitness_tuple(candidate: object) -> bool:
-    if not isinstance(candidate, (tuple, list)):
-        return False
-    if not candidate:
-        return False
-    for value in candidate:
-        if value is None:
-            return False
-        if not isinstance(value, (int, float)):
-            return False
-        if not math.isfinite(value):
-            return False
-    return True
 
 
 def compute_objective_stats(values: Sequence[Tuple[float, ...]]) -> List[ObjectiveStats]:
@@ -352,6 +331,21 @@ def compute_dominated_pareto_area(
     values: Sequence[Tuple[float, ...]],
     max_accuracy: float = 1.0,
 ) -> float | None:
+    """Measure the region dominated by the accuracy and parameter front.
+
+    Parameters
+    ----------
+    values : sequence of tuples
+        Finite pairs of accuracy to maximize and parameter count to minimize.
+    max_accuracy : float, optional
+        Upper bound for normalized accuracy, default 1.0.
+
+    Returns
+    -------
+    float or None
+        Area relative to zero accuracy and the largest parameter count on
+        this front, or None for an empty front.
+    """
     deduped_front, maximize_accuracy, minimize_parameters = get_clamped_pareto_front(values, max_accuracy)
     if not deduped_front:
         return None
@@ -366,7 +360,9 @@ def compute_dominated_pareto_area(
 
     if maximize_accuracy:
         prev_accuracy = max_accuracy
-        for accuracy, parameters in deduped_front:
+        # The front is in ascending accuracy order. Sweep from the right so
+        # a cheap, low-accuracy point cannot dominate a higher-accuracy strip.
+        for accuracy, parameters in reversed(deduped_front):
             width = prev_accuracy - accuracy
             if width > 0:
                 height = reference_parameters - best_parameters if minimize_parameters else best_parameters - reference_parameters
@@ -454,37 +450,69 @@ def summarize_generation(
     file_path: Path,
     data: dict,
     include_hist: bool,
+    directions: Sequence[str] | None = None,
+    problem: str | None = None,
 ) -> GenerationSummary:
-    global_data = data.get("GLOBAL_DATA", {})
-    hist_data = data.get("GLOBAL_DATA_HIST", {}) if include_hist else {}
+    """Summarize a checkpoint, counting each ID once.
 
-    global_values = list(iter_fitness_values(global_data))
-    hist_values = list(iter_fitness_values(hist_data))
-    combined_values = global_values + hist_values
+    Parameters
+    ----------
+    generation : int
+        Generation number.
+    file_path : Path
+        Source checkpoint for this summary.
+    data : dict
+        Deserialized checkpoint with GLOBAL_DATA and optional GLOBAL_DATA_HIST.
+    include_hist : bool
+        Include historical IDs absent from the active map.
+    directions : sequence of str, optional
+        Generic directions, defaulting to max then min.
+    problem : str, optional
+        Named objective preset. Defaults to generic labels. Only the
+        CIFAR-10 preset enables normalized accuracy and parameter areas.
 
-    total_entries = len(global_data) + (len(hist_data) if include_hist else 0)
-    valid_entries = len(combined_values)
-    invalid_entries = total_entries - valid_entries
+    Returns
+    -------
+    GenerationSummary
+        Fitness and diversity metrics, with unsupported areas left blank.
+    """
+    labels, directions = resolve_objectives(problem, directions)
+    global_data = data.get("GLOBAL_DATA") or {}
+    hist_data = (data.get("GLOBAL_DATA_HIST") or {}) if include_hist else {}
 
-    print(
-        "[DEBUG] Generation %d -> total entries: %d valid: %d invalid: %d"
-        % (generation, total_entries, valid_entries, invalid_entries)
-    )
+    # A checkpoint may repeat the same ID in both maps. Active data takes precedence.
+    entries = {**hist_data, **global_data}
+    counts = Counter()
+    combined_values = []
+    for payload in entries.values():
+        if not isinstance(payload, dict):
+            counts["malformed"] += 1
+            continue
+        fitness = payload.get("fitness")
+        state = classify_fitness(fitness)
+        counts[state] += 1
+        if state == "finite":
+            combined_values.append(tuple(map(float, fitness)))
 
     objective_stats = compute_objective_stats(combined_values)
     crowding_stats = compute_crowding_stats(combined_values)
-    pareto_area = compute_pareto_front_area(combined_values)
-    if pareto_area is not None:
-        print(f"[DEBUG] Generation {generation} Pareto front area: {pareto_area}")
-    dominated_area = compute_dominated_pareto_area(combined_values)
-    if dominated_area is not None:
-        print(f"[DEBUG] Generation {generation} dominated Pareto area: {dominated_area}")
+    # The legacy areas assume normalized accuracy and a minimized cost.
+    pareto_area = dominated_area = None
+    if problem == "cifar10" and all(0 <= acc <= 1 and cost >= 0 for acc, cost in combined_values):
+        pareto_area = compute_pareto_front_area(combined_values)
+        dominated_area = compute_dominated_pareto_area(combined_values)
+    else:
+        print("Skipping Pareto areas. These require --problem cifar10, accuracy in [0, 1] and nonnegative cost.")
     return GenerationSummary(
         generation=generation,
         file_path=file_path,
-        total_entries=total_entries,
-        valid_entries=valid_entries,
-        invalid_entries=invalid_entries,
+        total_entries=len(entries),
+        valid_entries=counts["finite"],
+        invalid_entries=counts["invalid"],
+        unscored_entries=counts["unscored"],
+        malformed_entries=counts["malformed"],
+        labels=labels,
+        directions=directions,
         objectives=objective_stats,
         crowding=crowding_stats,
         pareto_front_area=pareto_area,
@@ -492,7 +520,28 @@ def summarize_generation(
     )
 
 
-def summarize_run(run_directory: Path, include_hist: bool, limit: int | None) -> List[GenerationSummary]:
+def summarize_run(run_directory: Path, include_hist: bool, limit: int | None,
+                  directions: Sequence[str] | None = None, problem: str | None = None) -> List[GenerationSummary]:
+    """Analyze global checkpoints in generation order.
+
+    Parameters
+    ----------
+    run_directory : Path
+        Run folder containing global_data.
+    include_hist : bool
+        Include IDs found only in the history map.
+    limit : int or None
+        Maximum number of checkpoints or None for all generations.
+    directions : sequence of str, optional
+        Generic directions, defaulting to max then min.
+    problem : str, optional
+        Named objective preset. Defaults to generic labels and no area metrics.
+
+    Returns
+    -------
+    list of GenerationSummary
+        One entry per processed checkpoint.
+    """
     global_data_dir = run_directory / "global_data"
     if not global_data_dir.is_dir():
         raise FileNotFoundError(f"No global_data/ directory found at {global_data_dir}")
@@ -507,24 +556,32 @@ def summarize_run(run_directory: Path, include_hist: bool, limit: int | None) ->
     for file_path in generation_files:
         generation_id = extract_generation(file_path.name)
         data = load_pickle(file_path)
-        summary = summarize_generation(generation_id, file_path, data, include_hist)
+        summary = summarize_generation(generation_id, file_path, data, include_hist, directions, problem)
         summaries.append(summary)
     return summaries
 
 
 def print_summary_table(summaries: Sequence[GenerationSummary]) -> None:
+    """Print checkpoint counts and descriptive statistics with objective labels.
+
+    Parameters
+    ----------
+    summaries : sequence of GenerationSummary
+        Results from checkpoints from a single experiment.
+    """
     if not summaries:
         print("[DEBUG] No generation summaries to display.")
         return
 
-    # Determine the maximum number of objectives across generations.
-    max_objectives = max((len(summary.objectives) for summary in summaries), default=0)
+    max_objectives = len(summaries[0].labels)
 
     header_cells = [
         "Gen",
         "Total",
         "Valid",
         "Invalid",
+        "Unscored",
+        "Malformed",
         "Pareto_Area",
         "Dom_Pareto_Area",
     ]
@@ -550,7 +607,9 @@ def print_summary_table(summaries: Sequence[GenerationSummary]) -> None:
         ]
     )
 
-    print("[DEBUG] Summary Table:")
+    print("Cumulative checkpoint IDs. Objective columns:")
+    for idx, (label, direction) in enumerate(zip(summaries[0].labels, summaries[0].directions)):
+        print(f"Obj{idx} = {label} ({direction})")
     print("\t".join(header_cells))
 
     for summary in summaries:
@@ -559,6 +618,8 @@ def print_summary_table(summaries: Sequence[GenerationSummary]) -> None:
             str(summary.total_entries),
             str(summary.valid_entries),
             str(summary.invalid_entries),
+            str(summary.unscored_entries),
+            str(summary.malformed_entries),
             format_float(summary.pareto_front_area),
             format_float(summary.dominated_pareto_area),
         ]
@@ -588,17 +649,34 @@ def print_summary_table(summaries: Sequence[GenerationSummary]) -> None:
 
 
 def write_csv(summaries: Sequence[GenerationSummary], destination: Path) -> None:
+    """Write a row per global checkpoint when at least one summary exists.
+
+    Parameters
+    ----------
+    summaries : sequence of GenerationSummary
+        Counts and statistics from one experiment. Existing statistic columns
+        keep their zero-based indices. Objective metadata uses the one-based
+        naming of the entity report.
+    destination : Path
+        Output CSV to create or overwrite, creating parent directories as needed.
+    """
     if not summaries:
         print(f"[DEBUG] No summaries available; skipping CSV write to {destination}.")
         return
 
-    max_objectives = max((len(summary.objectives) for summary in summaries), default=0)
+    max_objectives = len(summaries[0].labels)
     fieldnames = [
         "generation",
         "file_path",
         "total_entries",
         "valid_entries",
         "invalid_entries",
+        "unscored_entries",
+        "malformed_entries",
+        "objective_1",
+        "direction_1",
+        "objective_2",
+        "direction_2",
         "pareto_front_area",
         "dominated_pareto_area",
     ]
@@ -636,6 +714,12 @@ def write_csv(summaries: Sequence[GenerationSummary], destination: Path) -> None
                 "total_entries": summary.total_entries,
                 "valid_entries": summary.valid_entries,
                 "invalid_entries": summary.invalid_entries,
+                "unscored_entries": summary.unscored_entries,
+                "malformed_entries": summary.malformed_entries,
+                "objective_1": summary.labels[0],
+                "direction_1": summary.directions[0],
+                "objective_2": summary.labels[1],
+                "direction_2": summary.directions[1],
                 "pareto_front_area": summary.pareto_front_area,
                 "dominated_pareto_area": summary.dominated_pareto_area,
                 "crowding_total": summary.crowding.count,
@@ -667,7 +751,8 @@ def main() -> None:
     run_directory = args.run_directory.resolve()
     print(f"[DEBUG] Run directory resolved to: {run_directory}")
 
-    summaries = summarize_run(run_directory, include_hist=args.include_hist, limit=args.limit)
+    summaries = summarize_run(run_directory, include_hist=args.include_hist, limit=args.limit,
+                              directions=args.directions, problem=args.problem)
     print_summary_table(summaries)
 
     if not args.dry_run:
